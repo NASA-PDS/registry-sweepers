@@ -87,12 +87,27 @@ def log_assumed_identity() -> None:
         logging.info("The credentials are not associated with an assumed role.")
 
 
+AWS_SIGNING_SERVICES_BY_OPENSEARCH_TYPE = {"serverless": "aoss", "managed": "es"}
+DEFAULT_OPENSEARCH_TYPE = "serverless"
+
+
+def get_aws_signing_service() -> str:
+    """Get the AWS SigV4 service name for the OpenSearch type set in OPENSEARCH_TYPE (or the default type)"""
+    opensearch_type = os.environ.get("OPENSEARCH_TYPE", DEFAULT_OPENSEARCH_TYPE)
+    try:
+        return AWS_SIGNING_SERVICES_BY_OPENSEARCH_TYPE[opensearch_type]
+    except KeyError:
+        raise ValueError(
+            f'Unsupported OPENSEARCH_TYPE "{opensearch_type}" - expected one of {sorted(AWS_SIGNING_SERVICES_BY_OPENSEARCH_TYPE)}'
+        )
+
+
 def get_aws_aoss_client_from_ssm(endpoint_url: str) -> OpenSearch:
     # https://opensearch.org/blog/aws-sigv4-support-for-clients/
     log_assumed_identity()
 
     credentials = boto3.Session().get_credentials()
-    auth = RequestsAWSV4SignerAuth(credentials, "us-west-2", "aoss")
+    auth = RequestsAWSV4SignerAuth(credentials, "us-west-2", get_aws_signing_service())
     return get_aws_opensearch_client(endpoint_url, auth)
 
 

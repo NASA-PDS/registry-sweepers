@@ -111,6 +111,9 @@ MULTITENANCY_NODE_ID=                 # If running in a multitenant environment,
 
 SWEEPERS_IAM_ROLE_NAME=<value>        # AWS IAM role name, if targeting AWS AOSS
 
+OPENSEARCH_TYPE=serverless            # AWS OpenSearch type used to sign requests: `serverless` (AOSS)
+                                      # or `managed` (AWS Managed OpenSearch). Default: `serverless`
+
 PROV_ENDPOINT=https://localhost:9200  # OpenSearch host url and port
 
 ## Applicable when using non-AWS OpenSearch
