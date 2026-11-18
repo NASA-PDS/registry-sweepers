@@ -81,6 +81,9 @@ SWEEPER_REGISTRY = {
 
 DEFAULT_SWEEPERS = ["provenance", "ancestry", "reindexer"]
 
+# Sweepers which can report what they would change without modifying the database
+DRY_RUN_CAPABLE_SWEEPERS = {"legacy-sync"}
+
 
 def run():
     configure_logging(filepath=None, log_level=logging.INFO)
@@ -95,9 +98,10 @@ def run():
 
     log_level = parse_log_level(os.environ.get("LOGLEVEL", "INFO"))
 
-    def run_factory(sweeper_f: Callable) -> Callable:
+    def run_factory(sweeper_f: Callable, **extra_kwargs) -> Callable:
         return functools.partial(
             sweeper_f,
+            **extra_kwargs,
             client=get_opensearch_client_from_environment(verify_certs=True if not dev_mode else False),
             # enable for development if required - not necessary in production
             # log_filepath='registry-sweepers.log',
@@ -120,9 +124,27 @@ def run():
         help=f"Only run the specified sweeper(s). Choices: {', '.join(SWEEPER_REGISTRY.keys())}",
     )
 
+    parser.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        help=(
+            "Report what would be changed without modifying the database. "
+            f"Only supported with --only for: {', '.join(sorted(DRY_RUN_CAPABLE_SWEEPERS))}"
+        ),
+    )
+
     args = parser.parse_args()
 
     names = args.only if args.only else DEFAULT_SWEEPERS
+
+    if args.dry_run:
+        unsupported = [name for name in names if name not in DRY_RUN_CAPABLE_SWEEPERS]
+        if unsupported:
+            parser.error(
+                f"--dry-run is not supported by: {unsupported}. Use --only with: {sorted(DRY_RUN_CAPABLE_SWEEPERS)}"
+            )
+
     sweepers = [SWEEPER_REGISTRY[name] for name in names]
 
     sweeper_descriptions = [module_name(f) for f in sweepers]
@@ -134,7 +156,8 @@ def run():
 
     for sweeper in sweepers:
         sweeper_execution_begin = datetime.now()
-        run_sweeper_f = run_factory(sweeper)
+        extra_kwargs = {"dry_run": True} if args.dry_run else {}
+        run_sweeper_f = run_factory(sweeper, **extra_kwargs)
 
         run_sweeper_f()
 
