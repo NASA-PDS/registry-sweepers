@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 try:
     import boto3
@@ -52,12 +53,36 @@ def get_terraform_output() -> tuple[dict, dict]:
     return json.loads(task_arns_result.stdout), json.loads(log_groups_result.stdout)
 
 
+def get_command_override(node_name: str, env: dict) -> Optional[list]:
+    """Returns the optional CMD override for the node's sweeper container, from SWEEPER_COMMAND_OVERRIDES.
+
+    SWEEPER_COMMAND_OVERRIDES is a JSON map of node name (case-insensitive) to a list of CMD arguments,
+    e.g. {"en": ["--add", "legacy-sync"]}. Returns None when the node has no override.
+    """
+    raw = env.get("SWEEPER_COMMAND_OVERRIDES", "").strip()
+    if not raw:
+        return None
+    overrides = {k.lower(): v for k, v in json.loads(raw).items()}
+    command = overrides.get(node_name.lower())
+    if command is None:
+        return None
+    if not isinstance(command, list) or not all(isinstance(a, str) for a in command):
+        raise ValueError(f"SWEEPER_COMMAND_OVERRIDES[{node_name}] must be a list of strings, got: {command!r}")
+    return command
+
+
 def generate_dag(node_name: str, task_arn: str, log_group: str, env: dict) -> str:
     node_upper = node_name.upper()
     node_lower = node_name.lower()
     cluster = env["ECS_CLUSTER_NAME"]
     subnets = json.loads(env["ECS_SUBNETS"])
     security_groups = json.loads(env["ECS_SECURITY_GROUPS"])
+    command = get_command_override(node_name, env)
+    if command is None:
+        overrides = "{}"
+    else:
+        container_name = f"pds-registry-sweepers-{node_lower}-container"
+        overrides = repr({"containerOverrides": [{"name": container_name, "command": command}]})
 
     return f'''"""PDS {node_upper} Registry Sweeper DAG.
 
@@ -119,7 +144,7 @@ registry_sweeper = EcsRunTaskOperator(
             "assignPublicIp": "DISABLED",
         }},
     }},
-    overrides={{}},
+    overrides={overrides},
     awslogs_group="{log_group}",
     awslogs_stream_prefix="ecs/pds-registry-sweepers-{node_lower}-container",
 )
