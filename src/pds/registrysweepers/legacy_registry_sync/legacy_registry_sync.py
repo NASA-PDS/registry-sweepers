@@ -25,6 +25,26 @@ from solr_to_es.solrSource import SlowSolrDocs  # type: ignore
 
 log = logging.getLogger(__name__)
 
+# Bulk write settings. Retries apply to documents rejected with HTTP 429 (throttling), with exponential backoff:
+# 5s, 10s, 20s, 40s, 80s, then 120s (capped) for the remaining attempts.
+BULK_CHUNK_SIZE = 20
+BULK_MAX_CHUNK_BYTES = 10_000_000
+BULK_MAX_RETRIES = 8
+BULK_INITIAL_BACKOFF_SECONDS = 5
+BULK_MAX_BACKOFF_SECONDS = 120
+
+
+class LegacySyncWriteError(RuntimeError):
+    """Raised when one or more documents could not be written to the legacy registry index."""
+
+
+def _summarize_failed_operation(operation_info: Dict[str, Any]) -> str:
+    """Return the id, status and error of a failed bulk operation, omitting the (potentially huge) document body."""
+    summary = {}
+    for action, details in operation_info.items():
+        summary[action] = {k: details.get(k) for k in ("_index", "_id", "status", "error")}
+    return f"Failed to write document: {summary}"
+
 
 SOLR_URL = "https://pds.nasa.gov/services/search/search"
 # The default Solr query handler returns only the latest version of each product.  qt=all returns every version, which
@@ -353,14 +373,27 @@ def run(
 
     docs_written = 0
     failure_count = 0
+
+    # Documents rejected with HTTP 429 (OpenSearch throttling) are retried with exponential backoff, using smaller
+    # chunks than the default to reduce write pressure. Documents still failing after all retries are logged and
+    # the remaining documents are still written; the run then fails without pruning, and a re-run retries them.
     for operation_successful, operation_info in opensearchpy.helpers.streaming_bulk(
-        client, es_actions, chunk_size=50, max_chunk_bytes=50000000, max_retries=5, initial_backoff=10, timeout=120
+        client,
+        es_actions,
+        chunk_size=BULK_CHUNK_SIZE,
+        max_chunk_bytes=BULK_MAX_CHUNK_BYTES,
+        max_retries=BULK_MAX_RETRIES,
+        initial_backoff=BULK_INITIAL_BACKOFF_SECONDS,
+        max_backoff=BULK_MAX_BACKOFF_SECONDS,
+        raise_on_error=False,
+        raise_on_exception=False,
+        timeout=120,
     ):
         if operation_successful:
             docs_written += 1
         else:
             failure_count += 1
-            log.error(limit_log_length(operation_info))
+            log.error(limit_log_length(_summarize_failed_operation(operation_info)))
 
         if dev_mode:
             break
@@ -371,6 +404,12 @@ def run(
         log.error("Skipping prune of stale documents: %d documents failed to write", failure_count)
     else:
         prune_stale_documents(client, run_id=run_id, docs_before=docs_before, docs_written=docs_written)
+
+    if failure_count > 0:
+        raise LegacySyncWriteError(
+            f"{failure_count} document(s) could not be written to {OS_INDEX} (see errors above) - "
+            "the remaining documents were synchronized, re-run to retry the failed ones"
+        )
 
     print(es_actions._seen_domains)
     print(es_actions._seen_node_ids)
