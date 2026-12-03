@@ -62,21 +62,19 @@ def _parse_json_output(cmd: str, output_name: str, stdout: str, stderr: str) -> 
         )
 
 
-def get_terraform_output(cmd: str = "terraform", cwd: Path | None = TERRAFORM_DIR) -> tuple[dict, dict]:
+def get_terraform_output(cmd: str = "terraform") -> tuple[dict, dict]:
     """Returns (task_arns, log_group_names) from terraform/terragrunt outputs."""
     task_arns_result = subprocess.run(
         [cmd, "output", "-json", "sweepers_task_definition_arns"],
         capture_output=True,
         text=True,
         check=True,
-        cwd=cwd,
     )
     log_groups_result = subprocess.run(
         [cmd, "output", "-json", "log_group_names"],
         capture_output=True,
         text=True,
         check=True,
-        cwd=cwd,
     )
     task_arns = _parse_json_output(
         cmd, "sweepers_task_definition_arns",
@@ -218,9 +216,7 @@ def main():
         tf_cmd = env.get("TERRAFORM_CMD", "terraform").strip() or "terraform"
 
     try:
-        task_arns, log_group_names = get_terraform_output(
-            tf_cmd, cwd=None if args.terragrunt else TERRAFORM_DIR
-        )
+        task_arns, log_group_names = get_terraform_output(tf_cmd)
     except subprocess.CalledProcessError as e:
         print(f"Error running {tf_cmd} output: {e.stderr}", file=sys.stderr)
         sys.exit(1)
