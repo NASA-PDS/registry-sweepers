@@ -71,7 +71,7 @@ def get_terraform_output(cmd: str = "terraform") -> tuple[dict, dict]:
         check=True,
     )
     log_groups_result = subprocess.run(
-        [cmd, "output", "-json", "sweepers_log_group_names"],
+        [cmd, "output", "-json", "log_group_names"],
         capture_output=True,
         text=True,
         check=True,
