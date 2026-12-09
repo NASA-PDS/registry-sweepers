@@ -132,6 +132,7 @@ def get_deferred_update_documents_without_content(client: OpenSearch, index_name
     query: Dict = {"query": {"match_all": {}}}
     source: Dict = {"includes": []}
 
+    # Sort on _id rather than lidvid: deferred-update docs hold only the deferred update content (no lidvid field).
     # Sort on _id rather than _doc: _doc values are shard-local Lucene doc ids, which tie across shards and are not
     # stable across segment merges, so paging on them with search_after silently skips documents. Sorting on _id
     # requires the index to have mapping metadata, which a bare, never-written deferred-updates index lacks.
