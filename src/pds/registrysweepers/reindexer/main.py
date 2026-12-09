@@ -306,6 +306,7 @@ def generate_updates(
             logging.debug(
                 f"Missing mappings {document_fields_missing_from_mappings} detected when attempting to create Update for doc with id {id} - skipping"
             )
+            continue
 
         yield Update(id=id, content={REINDEXER_FLAG_METADATA_KEY: timestamp.isoformat()})
 
