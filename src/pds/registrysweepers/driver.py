@@ -114,17 +114,31 @@ def run():
         prog="registry-sweepers",
         description="sweeps the PDS registry with different routines meant to run regularly on the database",
     )
-    parser.add_argument(
+    selection_group = parser.add_mutually_exclusive_group()
+    selection_group.add_argument(
         "--only",
         nargs="+",
         metavar="SWEEPER",
         choices=SWEEPER_REGISTRY.keys(),
         help=f"Only run the specified sweeper(s). Choices: {', '.join(SWEEPER_REGISTRY.keys())}",
     )
+    selection_group.add_argument(
+        "--add",
+        nargs="+",
+        metavar="SWEEPER",
+        choices=SWEEPER_REGISTRY.keys(),
+        help="Run the specified sweeper(s) in addition to the default sweepers "
+        f"({', '.join(DEFAULT_SWEEPERS)}). Choices: {', '.join(SWEEPER_REGISTRY.keys())}",
+    )
 
     args = parser.parse_args()
 
-    names = args.only if args.only else DEFAULT_SWEEPERS
+    if args.only:
+        names = args.only
+    elif args.add:
+        names = DEFAULT_SWEEPERS + [name for name in dict.fromkeys(args.add) if name not in DEFAULT_SWEEPERS]
+    else:
+        names = DEFAULT_SWEEPERS
     sweepers = [SWEEPER_REGISTRY[name] for name in names]
 
     sweeper_descriptions = [module_name(f) for f in sweepers]
