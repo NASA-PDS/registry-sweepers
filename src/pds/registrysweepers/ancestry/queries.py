@@ -40,12 +40,8 @@ def _is_at_current_ancestry_version() -> Dict:
     Query clause matching docs stamped with exactly the current ancestry version; use under must_not to select
     docs which require processing.
 
-    The version field is mapped as keyword (see ancestry/main.py), so a range clause would compare versions as
-    strings ("9" >= "10"), and once SWEEPERS_ANCESTRY_VERSION reached 10 every doc stamped 2-9 would be treated as
-    up to date. An exact match avoids that. Docs stamped by a newer sweeper version are treated as pending, so
-    they are reprocessed after a downgrade.
-
-    Built at call time rather than import time, so the current version is always read from this module.
+    N.B. exact-matching is required, as GTE comparison results in lexical sort which is invalid for {major}.{minor}
+    version format
     """
     return {"term": {SWEEPERS_ANCESTRY_VERSION_METADATA_KEY: str(SWEEPERS_ANCESTRY_VERSION)}}
 

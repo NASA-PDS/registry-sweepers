@@ -146,10 +146,8 @@ def process_collection_bundle_ancestry(
 
 def bundle_update_records_from_docs(docs: Iterable[dict]) -> Iterable[ProductUpdateRecord]:
     """
-    Generate ProductUpdateRecords from bundle docs, indicating whether they are up-to-date or require processing.
-
-    A bundle is up to date only if stamped with exactly the current version, consistent with the version filter in
-    queries._is_at_current_ancestry_version (so bundles stamped by a newer sweeper are reprocessed after a downgrade).
+    Generate ProductUpdateRecords from bundle docs, marking each as skippable if it has already been processed with the
+    current version of the ancestry sweeper software.
     """
     for doc in docs:
         try:
