@@ -234,10 +234,11 @@ def query_registry_db_with_search_after(
                     return
 
                 # simpler to set the value after every hit than worry about OBO errors detecting the last hit in the page
-                # Prefer the hit's own sort values: they exist for every sort field, including metadata fields like
-                # _id/_doc which never appear in _source (reading those from _source yields a [null] cursor, which
-                # truncates or crashes the query after the first page).
-                search_after_values = hit.get("sort") or [hit["_source"].get(field) for field in sort_fields]
+                # Use the hit's own sort values rather than reading sort fields from _source: they exist for every
+                # sort field, including metadata fields like _id/_doc which never appear in _source, and are in the
+                # form OpenSearch expects back in search_after (e.g. epoch millis for dates). OpenSearch always
+                # returns them for sorted searches, and this function always sorts.
+                search_after_values = hit["sort"]
 
             # Flatten single-element search-after-values.  Attempting to sort/search-after on MCP AOSS by
             # ops:Harvest_Info/ops:harvest_date_time is throwing
