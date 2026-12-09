@@ -201,6 +201,20 @@ class MockIndicesClient:
         logger.debug(f"Mock put_mapping called: index={index}")
         return {'acknowledged': True}
 
+    def get_field_mapping(self, fields: str, index: str, **kwargs) -> Dict:
+        """Mock get_field_mapping operation, reporting every requested field as mapped.
+
+        Args:
+            fields: Comma-separated field names
+            index: Index name
+            **kwargs: Additional parameters
+
+        Returns:
+            Field mapping response dict
+        """
+        logger.debug(f"Mock get_field_mapping called: index={index}, fields={fields}")
+        return {index: {'mappings': {f: {'full_name': f, 'mapping': {}} for f in fields.split(',')}}}
+
     def exists(self, index: str) -> bool:
         """Mock index existence check.
 

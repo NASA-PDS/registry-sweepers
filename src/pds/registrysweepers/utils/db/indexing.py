@@ -66,14 +66,24 @@ def _await_mapping_creation(client: OpenSearch, index_name: str, property_name: 
     _check_mapping(client, index_name, property_name, property_type)
 
 
+@retry.retry(tries=6, delay=2, backoff=2, logger=logger)
 def ensure_index_has_mapping(client: OpenSearch, index_name: str) -> None:
     """
     Ensures the index has mapping metadata, without adding or altering any field mappings.
 
     An index created without a mappings body, and never written to, has no mapping metadata, and sorting it on a
     metadata field such as _id fails with "No mapping found for [_id] in order to sort on". An empty put_mapping
-    creates that metadata. It is idempotent, and cannot conflict with existing field mappings.
+    creates that metadata, and cannot conflict with existing field mappings.
     """
+
+    # get_mapping can't make this check: it renders an empty mapping as {} whether or not the metadata exists. The _id
+    # field mapping is only reported once it does. The response is keyed by concrete index name, which differs from
+    # index_name if index_name is an alias.
+    response = client.indices.get_field_mapping(fields="_id", index=index_name)
+    if response and all("_id" in index_mapping.get("mappings", {}) for index_mapping in response.values()):
+        return
+
+    logger.info(f"Index '{index_name}' has no mapping metadata - creating an empty mapping")
     client.indices.put_mapping(index=index_name, body={"properties": {}})
 
 

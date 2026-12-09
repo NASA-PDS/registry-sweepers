@@ -610,3 +610,56 @@ def test_deferred_update_query_on_never_written_index(registry_db):
     )
 
     assert list(docs) == []
+
+
+def test_ensure_index_has_mapping_writes_only_when_unmapped(registry_db, monkeypatch):
+    """
+    ensure_index_has_mapping() must issue put_mapping only while the index lacks
+    mapping metadata, so steady-state runs need no mapping-write permission and
+    queue no master-node task.
+    """
+    from pds.registrysweepers.utils.db.indexing import ensure_index_has_mapping
+
+    client = registry_db.client
+    deferred_index = registry_db.index_names["deferred-updates"]
+    put_calls = []
+    real_put_mapping = client.indices.put_mapping
+
+    def recording_put_mapping(*args, **kwargs):
+        put_calls.append(kwargs)
+        return real_put_mapping(*args, **kwargs)
+
+    monkeypatch.setattr(client.indices, "put_mapping", recording_put_mapping)
+
+    ensure_index_has_mapping(client, deferred_index)
+    assert len(put_calls) == 1
+    assert "_id" in client.indices.get_field_mapping(fields="_id", index=deferred_index)[deferred_index]["mappings"]
+
+    ensure_index_has_mapping(client, deferred_index)
+    assert len(put_calls) == 1, "put_mapping must not be issued once the index has mapping metadata"
+
+
+def test_ensure_index_has_mapping_retries_transient_failures(registry_db, monkeypatch):
+    """A transient failure must be retried, as the query that depends on the mapping is."""
+    from opensearchpy.exceptions import ConnectionTimeout
+    from pds.registrysweepers.utils.db.indexing import ensure_index_has_mapping
+
+    monkeypatch.setattr("retry.api.time.sleep", lambda _seconds: None)
+
+    client = registry_db.client
+    deferred_index = registry_db.index_names["deferred-updates"]
+    failures_remaining = [2]
+    real_put_mapping = client.indices.put_mapping
+
+    def flaky_put_mapping(*args, **kwargs):
+        if failures_remaining[0] > 0:
+            failures_remaining[0] -= 1
+            raise ConnectionTimeout("TIMEOUT", "simulated timeout", None)
+        return real_put_mapping(*args, **kwargs)
+
+    monkeypatch.setattr(client.indices, "put_mapping", flaky_put_mapping)
+
+    ensure_index_has_mapping(client, deferred_index)
+
+    assert failures_remaining[0] == 0
+    assert "_id" in client.indices.get_field_mapping(fields="_id", index=deferred_index)[deferred_index]["mappings"]
