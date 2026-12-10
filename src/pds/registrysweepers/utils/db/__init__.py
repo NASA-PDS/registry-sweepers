@@ -2,9 +2,7 @@ import json
 import logging
 import math
 import sys
-from itertools import chain
 from typing import Any
-from typing import Callable
 from typing import Dict
 from typing import Iterable
 from typing import List
@@ -15,9 +13,7 @@ from typing import Union
 
 from opensearchpy import OpenSearch
 from opensearchpy.helpers import bulk
-from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.updatedeferraltracker import UpdateDeferralTracker
-from pds.registrysweepers.utils.db.indexing import ensure_index_mapping
 from pds.registrysweepers.utils.db.multitenancy import index_exists
 from pds.registrysweepers.utils.db.update import Update
 from pds.registrysweepers.utils.misc import get_ids_list_str
@@ -28,105 +24,6 @@ from retry.api import retry_call
 from tqdm import tqdm
 
 log = logging.getLogger(__name__)
-
-
-def query_registry_db_with_scroll(
-        client: OpenSearch,
-        index_name: str,
-        query: Dict,
-        _source: Dict,
-        page_size: int = 10000,
-        scroll_keepalive_minutes: int = 10,
-        request_timeout_seconds: int = 20,
-) -> Iterable[Dict]:
-    """
-    Given an OpenSearch client and query/_source, return an iterable collection of hits
-
-    Example query: {"query: {"bool": {"must": [{"terms": {"ops:Tracking_Meta/ops:archive_status": ["archived", "certified"]}}]}}}
-    Example _source: {"includes": ["lidvid"]}
-    """
-
-    scroll_keepalive = f"{scroll_keepalive_minutes}m"
-    query_id = get_random_hex_id()  # This is just used to differentiate queries during logging
-    log.debug(limit_log_length(f"Initiating query (id {query_id}) of index {index_name}: {json.dumps(query)}"))
-
-    served_hits = 0
-
-    last_info_log_at_percentage = 0
-    log.debug(limit_log_length(f"Query {query_id} progress: 0%"))
-
-    more_data_exists = True
-    scroll_id = None
-    while more_data_exists:
-        if scroll_id is None:
-
-            def fetch_func():
-                return client.search(
-                    index=index_name,
-                    body=query,
-                    scroll=scroll_keepalive,
-                    request_timeout=request_timeout_seconds,
-                    size=page_size,
-                    _source_includes=_source.get("includes", []),  # TODO: Break out from the enclosing _source object
-                    _source_excludes=_source.get("excludes", []),  # TODO: Break out from the enclosing _source object
-                )
-
-        else:
-
-            def fetch_func(_scroll_id: str = scroll_id):
-                return client.scroll(
-                    scroll_id=_scroll_id, scroll=scroll_keepalive, request_timeout=request_timeout_seconds
-                )
-
-        results = retry_call(
-            fetch_func,
-            tries=6,
-            delay=2,
-            backoff=2,
-            logger=log,
-        )
-        scroll_id = results.get("_scroll_id")
-
-        total_hits = results["hits"]["total"]["value"]
-        if served_hits == 0:
-            log.debug(limit_log_length(f"Query {query_id} returns {total_hits} total hits"))
-
-        response_hits = results["hits"]["hits"]
-        for hit in response_hits:
-            served_hits += 1
-
-            percentage_of_hits_served = int(served_hits / total_hits * 100)
-            if last_info_log_at_percentage is None or percentage_of_hits_served >= (last_info_log_at_percentage + 5):
-                last_info_log_at_percentage = percentage_of_hits_served
-                log.debug(limit_log_length(f"Query {query_id} progress: {percentage_of_hits_served}%"))
-
-            yield hit
-
-        # This is a temporary, ad-hoc guard against empty/erroneous responses which do not return non-200 status codes.
-        # Previously, this has cause infinite loops in production due to served_hits sticking and never reaching the
-        # expected total hits value.
-        # TODO: Remove this upon implementation of https://github.com/NASA-PDS/registry-sweepers/issues/42
-        hits_data_present_in_response = len(response_hits) > 0
-        if not hits_data_present_in_response and served_hits < total_hits:
-            log.error(
-                limit_log_length(
-                    f"Response for query {query_id} contained no hits when hits were expected.  Returned data is incomplete (got {served_hits} of {total_hits} total hits).  Response was: {results}"
-                )
-            )
-            break
-
-        more_data_exists = served_hits < results["hits"]["total"]["value"]
-
-    retry_call(
-        client.clear_scroll,
-        fkwargs={"scroll_id": scroll_id},
-        tries=6,
-        delay=2,
-        backoff=2,
-        logger=log,
-    )
-
-    log.debug(limit_log_length(f"Query {query_id} complete!"))
 
 
 def query_registry_db_with_search_after(
@@ -233,8 +130,7 @@ def query_registry_db_with_search_after(
                     log.debug(limit_log_length(f"Query {query_id} complete! (limit of {expected_hits} hits reached)"))
                     return
 
-                # simpler to set the value after every hit than worry about OBO errors detecting the last hit in the page
-                search_after_values = [hit["_source"].get(field) for field in sort_fields]
+                search_after_values = hit["sort"]
 
             # Flatten single-element search-after-values.  Attempting to sort/search-after on MCP AOSS by
             # ops:Harvest_Info/ops:harvest_date_time is throwing
@@ -269,32 +165,6 @@ def query_registry_db_with_search_after(
     log.debug(limit_log_length(f"Query {query_id} complete!"))
 
 
-def query_registry_db_or_mock(
-        mock_f: Optional[Callable[[str], Iterable[Dict]]],
-        mock_query_id: str,
-        use_search_after: bool = True,
-):
-    if mock_f is not None:
-
-        def mock_wrapper(
-                client: OpenSearch,
-                index_name: str,
-                query: Dict,
-                _source: Dict,
-                page_size: int = 10000,
-                scroll_validity_duration_minutes: int = 10,
-                request_timeout_seconds: int = 20,
-                sort_fields: Union[List[str], None] = None,
-        ) -> Iterable[Dict]:
-            return mock_f(mock_query_id)  # type: ignore  # see None-check above
-
-        return mock_wrapper
-    elif use_search_after:
-        return query_registry_db_with_search_after
-    else:
-        return query_registry_db_with_scroll
-
-
 def write_updated_docs(
         client: OpenSearch,
         updates: Iterable[Update],
@@ -307,7 +177,6 @@ def write_updated_docs(
         raise RuntimeError('"as_upsert" and "defer_on_missing_document" may not both be set as they are mutually-exclusive')
 
     log.info(limit_log_length("Writing document updates..."))
-    buffered_updates_count = 0
     total_update_count = 0
     total_deferred_update_count = 0
     total_writes_skipped = 0
@@ -318,7 +187,8 @@ def write_updated_docs(
             raise RuntimeError(f"index '{deferred_index_name}' does not exist and must be created before "
                                f"running sweepers'")
 
-        # no index mappings should be necessary, as deferred updates will only be accessed by _id
+        # no field mappings are necessary, as deferred updates are only accessed by _id (sorting on _id does need the
+        # index to have mapping metadata, which get_deferred_update_documents_without_content() ensures)
 
         update_deferral_tracker = UpdateDeferralTracker(updates)
         updates = iter(update_deferral_tracker)
@@ -378,9 +248,9 @@ def write_updated_docs(
         bulk_updates_buffer.extend(update_statement_strs)
         total_update_count += 1
 
-    if buffered_updates_count > 0:
+    if bulk_updates_buffer:
         log.debug(
-            limit_log_length(f"Writing documents updates for {buffered_updates_count} remaining products to db...")
+            limit_log_length(f"Writing documents updates for {len(bulk_updates_buffer) // 2} remaining products to db...")
         )
         _write_bulk_updates_chunk(client, index_name, bulk_updates_buffer,
                                   update_deferral_tracker=update_deferral_tracker)
