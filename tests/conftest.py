@@ -25,9 +25,25 @@ def pytest_configure(config):
         return  # sidecar or manually configured instance available
 
     if opensearch_server.docker_available():
-        url = opensearch_server.start_container()
-        opensearch_server.wait_for_ready(url)
+        try:
+            url = opensearch_server.start_container()
+            opensearch_server.wait_for_ready(url)
+        except Exception as exc:
+            opensearch_server.stop_container()
+            pytest.exit(_container_start_failure_message(exc), returncode=pytest.ExitCode.INTERNAL_ERROR)
         os.environ["TEST_OPENSEARCH_URL"] = url
+
+
+def _container_start_failure_message(exc: Exception) -> str:
+    return (
+        "Docker is reachable, but the OpenSearch test container failed to start.\n"
+        f"  {type(exc).__name__}: {exc}\n"
+        "If the error mentions a mount path such as '~/.rd/docker.sock' or '~/.docker/run/docker.sock'\n"
+        "(common with Rancher Desktop, Colima and Docker Desktop on macOS), set:\n"
+        "  TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock\n"
+        "See README.md > Testing > Running DB tests with a local Docker runtime.\n"
+        "Alternatively, set TEST_OPENSEARCH_URL to an existing OpenSearch instance with security disabled."
+    )
 
 
 @pytest.hookimpl(optionalhook=True)
