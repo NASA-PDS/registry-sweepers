@@ -128,17 +128,15 @@ def get_orphaned_documents_count(client: OpenSearch, index_name: str) -> int:
 
 
 def get_deferred_update_documents_without_content(client: OpenSearch, index_name: str) -> Iterable[Dict]:
-
-    # When sorting, "lidvid" is used as a proxy for "_id" to avoid heap-based fielddata lookup.
-    # These two fields are guaranteed to be available and equal (for "registry" index type only), per @jpadams
-    if not index_name.endswith('registry'):
-        raise ValueError('deferred updates are currently supported for indexes of type "registry" only')
-
     deferred_updates_index_name = f"{index_name}-deferred-updates"
     query: Dict = {"query": {"match_all": {}}}
     source: Dict = {"includes": []}
 
+    # Sort on _id rather than lidvid: deferred-update docs hold only the deferred update content (no lidvid field).
+    # Sort on _id rather than _doc: _doc values are shard-local Lucene doc ids, which tie across shards and are not
+    # stable across segment merges, so paging on them with search_after silently skips documents. Sorting on _id
+    # requires the index to have mapping metadata, which a bare, never-written deferred-updates index lacks.
     ensure_index_has_mapping(client, deferred_updates_index_name)
-    docs = query_registry_db_with_search_after(client, deferred_updates_index_name, query, source, sort_fields=["lidvid"])
+    docs = query_registry_db_with_search_after(client, deferred_updates_index_name, query, source, sort_fields=["_id"])
 
     return docs
