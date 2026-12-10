@@ -130,7 +130,6 @@ def query_registry_db_with_search_after(
                     log.debug(limit_log_length(f"Query {query_id} complete! (limit of {expected_hits} hits reached)"))
                     return
 
-
                 search_after_values = hit["sort"]
 
             # Flatten single-element search-after-values.  Attempting to sort/search-after on MCP AOSS by

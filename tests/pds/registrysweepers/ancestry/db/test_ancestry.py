@@ -12,6 +12,7 @@ from pds.registrysweepers.ancestry import queries as ancestry_queries
 from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.queries import get_orphaned_documents
 from pds.registrysweepers.ancestry.queries import query_for_collection_nonaggregate_refs
+from pds.registrysweepers.ancestry.queries import query_for_pending_bundles
 from pds.registrysweepers.ancestry.queries import query_for_pending_collections
 from pds.registrysweepers.ancestry.runtimeconstants import AncestryRuntimeConstants
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION
@@ -288,9 +289,7 @@ def test_empty_database(registry_db):
 
 
 # ---------------------------------------------------------------------------
-# Ported coverage (plan §3.2): DB counterparts of mock-based tests in
-# ancestry/integration/ and ancestry/scenarios/, where the real database checks
-# behaviour the mock either fakes or cannot observe. The mock tests are kept.
+# Linking, stamping and query behaviour across varied hierarchies
 # ---------------------------------------------------------------------------
 
 def _bundle(lidvid: str, *collection_lids: str) -> dict:
@@ -308,11 +307,8 @@ def _lid(lidvid: str) -> str:
 
 def test_version_filtering(registry_db, snapshot):
     """
-    Only collections below the current ancestry version are processed; the filter is
-    a range clause in the OpenSearch query, which the mock never executes.
-
-    Ports: integration/test_full_pipeline.py::test_version_skipping,
-           scenarios/test_edge_cases.py::test_mix_of_versioned_and_unversioned
+    Only collections not already at the current ancestry version are processed; the
+    filter is applied by the OpenSearch query.
     """
     unversioned = "urn:nasa:pds:vf:unversioned::1.0"
     old_version = "urn:nasa:pds:vf:old::1.0"
@@ -352,10 +348,7 @@ def test_deduplication_script(registry_db, snapshot):
     """
     Duplicate refs within a run, and refs already present from an earlier run, are not
     duplicated in the stored ancestor_refs. Deduplication happens in a Painless script
-    executed by OpenSearch, which the mock cannot run.
-
-    Ports: scenarios/test_edge_cases.py::test_duplicate_product_references,
-           integration/test_full_pipeline.py::test_deduplication_script_included
+    executed by OpenSearch.
     """
     collection_lid = "urn:nasa:pds:dedup_collection"
     product = f"{collection_lid}:product::1.0"
@@ -386,9 +379,6 @@ def test_multiple_updates_merge_into_one_document(registry_db, snapshot):
     """
     Two bundles referencing one collection, and one bundle referencing two collections:
     every link survives the bulk script updates into the stored document.
-
-    Ports: integration/test_bundle_processing.py::test_multiple_bundles_reference_same_collection,
-           integration/test_bundle_processing.py::test_bundle_references_multiple_collections
     """
     shared = "urn:nasa:pds:merge:shared::1.0"
     coll_x = "urn:nasa:pds:merge:x::1.0"
@@ -423,13 +413,9 @@ def test_multiple_updates_merge_into_one_document(registry_db, snapshot):
 def test_unlinked_aggregates_are_stamped(registry_db, snapshot):
     """
     Bundles and collections with nothing to link to still get the ancestry version written,
-    so the next run no longer treats them as pending. The mock tests only check that
-    an in-memory record is generated, not that the stamp is stored.
-
-    Ports: integration/test_bundle_processing.py::test_bundle_without_collections,
-           scenarios/test_edge_cases.py::test_bundle_references_nonexistent_collection,
-           integration/test_bundle_processing.py::test_collection_without_bundles,
-           integration/test_collection_processing.py::test_collection_with_no_members
+    so the next run no longer treats them as pending. Covers a bundle with no collection
+    refs, a bundle referencing a nonexistent collection, a collection with no bundle, and
+    a collection with no members.
     """
     bundle_alone = "urn:nasa:pds:unlinked:bundle_alone::1.0"
     bundle_dangling = "urn:nasa:pds:unlinked:bundle_dangling::1.0"
@@ -475,10 +461,6 @@ def test_malformed_documents(registry_db, snapshot):
     """
     A product with no product_class and a bundle whose ref_lid_collection is not a valid
     identifier do not stop the run; the valid hierarchy alongside them is processed.
-
-    Ports: scenarios/test_edge_cases.py::test_document_missing_product_class (skipped as a
-           mock test: "mock is incompatible with PR #256"),
-           scenarios/test_edge_cases.py::test_bundle_with_invalid_ref_lid_collection
     """
     registry_db.load_json("ancestry/malformed_docs.json")
 
@@ -502,8 +484,123 @@ def test_malformed_documents(registry_db, snapshot):
     assert reg_docs == snapshot
 
 
+# Scenario 13: refs split across several batch documents -------------------
+
+def test_refs_split_across_batches(registry_db, snapshot):
+    """
+    A collection whose member refs span several registry-refs batch documents: every
+    member from every batch gets the collection's ancestry, and none is deferred.
+    """
+    collection_lid = "urn:nasa:pds:batched:collection"
+    collection_lidvid = f"{collection_lid}::1.0"
+    batch_count, per_batch = 3, 10
+    products_by_batch = {
+        batch_id: [f"{collection_lid}:p{batch_id}_{n:02d}::1.0" for n in range(per_batch)]
+        for batch_id in range(1, batch_count + 1)
+    }
+    all_products = [p for batch in products_by_batch.values() for p in batch]
+
+    registry_db.load(
+        [build_bundle("urn:nasa:pds:batched:bundle::1.0", collection_lid),
+         build_collection(collection_lidvid),
+         *(build_product(p) for p in all_products)],
+        index="registry",
+    )
+    registry_db.load([
+        CollectionRefsBuilder(collection_lidvid).with_batch_id(batch_id).with_products(products).to_seed()
+        for batch_id, products in products_by_batch.items()
+    ])
+
+    ancestry_main.run(client=registry_db.client)
+    registry_db.refresh()
+    reg_docs = registry_db.dump("registry")
+
+    missing = [p for p in all_products if _refs(_source_by_id(reg_docs, p)) != {collection_lid, collection_lidvid}]
+    assert missing == [], f"{len(missing)} of {len(all_products)} members lack the collection's ancestry"
+    assert registry_db.dump("deferred-updates") == []
+
+    assert reg_docs == snapshot
+
+
+# Scenario 14: several distinct collections ---------------------------------
+
+def test_multiple_collections_each_link_their_own_members(registry_db, snapshot):
+    """Several collections processed in one run each link only their own members."""
+    collections = [f"urn:nasa:pds:multi_coll:c{i}::1.0" for i in range(1, 4)]
+    members = {coll: [f"{_lid(coll)}:p{n}::1.0" for n in range(1, 3)] for coll in collections}
+
+    registry_db.load(
+        [*(build_collection(c) for c in collections),
+         *(build_product(p) for products in members.values() for p in products)],
+        index="registry",
+    )
+    registry_db.load([CollectionRefsBuilder(c).with_products(members[c]).to_seed() for c in collections])
+
+    ancestry_main.run(client=registry_db.client)
+    registry_db.refresh()
+    reg_docs = registry_db.dump("registry")
+
+    for coll, products in members.items():
+        for product in products:
+            assert _refs(_source_by_id(reg_docs, product)) == {_lid(coll), coll}, product
+
+    assert reg_docs == snapshot
+
+
+# Scenario 15: pending-aggregate queries ------------------------------------
+
+def _pending_query_seed(registry_db) -> dict:
+    ids = {
+        "bundle": "urn:nasa:pds:pq:bundle::1.0",
+        "unversioned": "urn:nasa:pds:pq:unversioned::1.0",
+        "old": "urn:nasa:pds:pq:old::1.0",
+        "current": "urn:nasa:pds:pq:current::1.0",
+        "product": "urn:nasa:pds:pq:unversioned:p1::1.0",
+    }
+    registry_db.load(
+        [build_bundle(ids["bundle"], _lid(ids["unversioned"])),
+         build_collection(ids["unversioned"]),
+         build_collection(ids["old"], ancestry_version=SWEEPERS_ANCESTRY_VERSION - 1),
+         build_collection(ids["current"], ancestry_version=SWEEPERS_ANCESTRY_VERSION),
+         build_product(ids["product"])],
+        index="registry",
+    )
+    registry_db.refresh()
+    return ids
+
+
+def test_pending_bundles_query(registry_db):
+    """query_for_pending_bundles returns only bundles, with the fields bundle processing reads."""
+    ids = _pending_query_seed(registry_db)
+
+    docs = list(query_for_pending_bundles(registry_db.client))
+
+    assert [d["_id"] for d in docs] == [ids["bundle"]]
+    source = docs[0]["_source"]
+    assert source["lidvid"] == ids["bundle"]
+    assert source["ref_lid_collection"] == [_lid(ids["unversioned"])]
+    assert "title" not in source, "_source should be limited to the fields bundle processing needs"
+
+
+def test_pending_collections_query(registry_db):
+    """
+    query_for_pending_collections returns only collections not at the current ancestry
+    version, with lidvid and (where stamped) the version field.
+    """
+    ids = _pending_query_seed(registry_db)
+
+    docs = {d["_id"]: d["_source"] for d in query_for_pending_collections(registry_db.client)}
+
+    assert set(docs) == {ids["unversioned"], ids["old"]}
+    assert docs[ids["unversioned"]] == {"lidvid": ids["unversioned"]}
+    assert docs[ids["old"]] == {
+        "lidvid": ids["old"],
+        SWEEPERS_ANCESTRY_VERSION_METADATA_KEY: SWEEPERS_ANCESTRY_VERSION - 1,
+    }
+
+
 # ---------------------------------------------------------------------------
-# Scenario 13: version comparison on the keyword-typed version field
+# Scenario 16: version comparison on the keyword-typed version field
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("current_version", [8, 9, 10])
