@@ -173,6 +173,30 @@ Tests run in parallel by default (`-n auto`). Pass `-n 0` to run them serially, 
 
 If none of these is available, DB tests are **skipped** locally. With `CI` set, they **fail** instead, so a CI job can't pass without having run them.
 
+If Docker is reachable but the container fails to start, the run stops with a message that includes Docker's error and the likely fix.
+
+### Running DB tests with a local Docker runtime
+
+testcontainers starts a cleanup container (Ryuk) that mounts the Docker socket. By default it mounts the socket path your client uses on the host. On macOS that path usually exists only on the host, not inside the runtime's Linux VM, so the container fails to start with a `500 Server Error` on `/containers/<id>/start`.
+
+**Rancher Desktop** (with the `dockerd (moby)` container engine) needs these variables:
+
+```sh
+# Only needed if /var/run/docker.sock doesn't exist on the host (Rancher Desktop
+# creates it only with "Administrative Access" enabled). The docker Python client
+# does not read `docker context`.
+export DOCKER_HOST=unix://$HOME/.rd/docker.sock
+
+# Always needed: the socket path *inside* the Rancher Desktop VM, for Ryuk to mount.
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+```
+
+Colima, Docker Desktop and OrbStack need the same `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` if they fail the same way. Set `DOCKER_HOST` to that runtime's socket (for Colima, `unix://$HOME/.colima/default/docker.sock`).
+
+`tox -e db` passes `DOCKER_HOST` and `TESTCONTAINERS_*` through to pytest. IDEs started from the Dock or Finder don't read your shell profile. In PyCharm, also add these variables under the run configuration's **Environment variables**.
+
+As a last resort, `TESTCONTAINERS_RYUK_DISABLED=true` skips the cleanup container altogether. pytest still removes the OpenSearch container at a normal exit. If a run crashes, it may leave the container behind. To find leftovers, run `docker ps -a --filter label=org.testcontainers=true`.
+
 Each test gets its own indices under a random node prefix (`MULTITENANCY_NODE_ID`), which resolve to `<node>-registry-structured`, `-refs`, `-dd` and `-deferred-updates`. The indices are deleted when the test finishes, so tests can share one instance and run in parallel. Only structured-metadata mode is tested.
 
 ### Index mappings
