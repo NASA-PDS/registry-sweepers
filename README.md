@@ -82,10 +82,14 @@ pds-registry-sweepers --only ancestry provenance
 
 # Run the legacy registry sync sweeper
 pds-registry-sweepers --only legacy-sync
+
+# Run the default suite and the legacy registry sync sweeper
+pds-registry-sweepers --add legacy-sync
 ```
 
 - With no flags, the full default suite runs: `provenance`, `ancestry`, `reindexer`.
 - With `--only <name> [name ...]`, only the named sweeper(s) run. Available names: `provenance`, `ancestry`, `reindexer`, `legacy-sync`.
+- With `--add <name> [name ...]`, the named sweeper(s) run in addition to the default suite, without duplicates. `--add` and `--only` cannot be used together.
 
 `PROV_ENDPOINT` and (for non-AWS OpenSearch) `PROV_CREDENTIALS` environment variables are required. See the Developer Quickstart section for details.
 
@@ -123,7 +127,7 @@ DEV_MODE=1      #disables host verification
 PYDEVD_USE_CYTHON=NO // disables Cython speedup extension
 ```
 
-With `--only legacy-sync`, the "registry" alias mapping all the discipline nodes indexes is required.
+When running `legacy-sync`, the "registry" alias mapping all the discipline nodes indexes is required.
 
 Use the connection aliases found in the 'Connections' tab of the Engineering Node OpenSearch Domain on AWS.
 
