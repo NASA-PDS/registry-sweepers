@@ -297,9 +297,9 @@ def accumulate_missing_mappings(
 def generate_updates(
     timestamp: datetime, extant_mapping_keys: Collection[str], docs: Iterable[Dict]
 ) -> Iterable[Update]:
+    extant_mapping_keys = set(extant_mapping_keys)
     for document in docs:
         id = document["_id"]
-        extant_mapping_keys = set(extant_mapping_keys)
         document_field_names = set(document["_source"].keys())
         document_fields_missing_from_mappings = document_field_names.difference(extant_mapping_keys)
         if len(document_fields_missing_from_mappings) > 0:
