@@ -94,13 +94,13 @@ done
 
 # Allow the OpenSearch test sidecar (see compose.yaml)
 echo "Resolving opensearch sidecar..."
-OS_IP=$(getent hosts opensearch | awk '{print $1}' | head -1)
+OS_IP=$(getent ahostsv4 opensearch | awk '{print $1}' | head -1)
 if [ -z "$OS_IP" ]; then
     echo "ERROR: Failed to resolve opensearch sidecar"
     exit 1
 fi
 echo "Adding $OS_IP for opensearch sidecar"
-ipset add allowed-domains "$OS_IP"
+ipset add -exist allowed-domains "$OS_IP"
 
 # Get host IP from default route
 HOST_IP=$(ip route | grep default | cut -d" " -f3)
