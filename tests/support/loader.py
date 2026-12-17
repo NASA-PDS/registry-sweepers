@@ -92,8 +92,9 @@ def _validate_docs(seed_docs: list, mappings: dict) -> None:
     errors = {}
     for sd in seed_docs:
         mapping_props = _get_properties(mappings.get(sd.index, {}))
-        valid_fields = _extract_mapping_fields(mapping_props) | _RUNTIME_ADDED_FIELDS
-        if not valid_fields:
+        mapping_fields = _extract_mapping_fields(mapping_props)
+        valid_fields = mapping_fields | _RUNTIME_ADDED_FIELDS
+        if not mapping_fields:
             continue
         object_fields = _extract_mapping_objects(mapping_props)
         doc_fields = set(sd.source.keys())
