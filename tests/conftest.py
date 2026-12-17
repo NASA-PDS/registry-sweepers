@@ -1,9 +1,12 @@
+import logging
 import os
 
 import pytest
 
 from tests.support import opensearch_server
 from tests.support.indices import registry_db  # noqa: F401 — imported so pytest discovers the fixture
+
+log = logging.getLogger(__name__)
 
 
 def pytest_configure(config):
@@ -16,7 +19,7 @@ def pytest_configure(config):
             os.environ["TEST_OPENSEARCH_URL"] = url
         return
 
-    # Controller: skip container startup when the caller explicitly excluded db tests
+    # Skip container startup when db tests are explicitly excluded
     mark_expr = getattr(config.option, "markexpr", "")
     if mark_expr == "not db":
         return
@@ -24,14 +27,17 @@ def pytest_configure(config):
     if opensearch_server.resolve_url():
         return  # sidecar or manually configured instance available
 
-    if opensearch_server.docker_available():
-        try:
-            url = opensearch_server.start_container()
-            opensearch_server.wait_for_ready(url)
-        except Exception as exc:
-            opensearch_server.stop_container()
-            pytest.exit(_container_start_failure_message(exc), returncode=pytest.ExitCode.INTERNAL_ERROR)
-        os.environ["TEST_OPENSEARCH_URL"] = url
+    if not opensearch_server.docker_available():
+        return
+
+    try:
+        url = opensearch_server.start_container()
+        opensearch_server.wait_for_ready(url)
+    except Exception as exc:
+        log.error("OpenSearch container failed to start", exc_info=True)
+        opensearch_server.stop_container()
+        pytest.exit(_container_start_failure_message(exc), returncode=pytest.ExitCode.INTERNAL_ERROR)
+    os.environ["TEST_OPENSEARCH_URL"] = url
 
 
 def _container_start_failure_message(exc: Exception) -> str:
