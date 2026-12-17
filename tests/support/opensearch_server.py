@@ -4,6 +4,7 @@ import time
 from typing import Optional
 
 from opensearchpy import OpenSearch
+from opensearchpy.exceptions import TransportError
 
 log = logging.getLogger(__name__)
 
@@ -21,9 +22,12 @@ def resolve_url() -> Optional[str]:
 def docker_available() -> bool:
     try:
         import docker
+    except ImportError:
+        return False
+    try:
         docker.from_env().ping()
         return True
-    except Exception:
+    except docker.errors.DockerException:
         return False
 
 
@@ -41,8 +45,8 @@ def stop_container() -> None:
     if _container is not None:
         try:
             _container.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("Failed to stop OpenSearch container: %s", e)
         _container = None
 
 
@@ -54,7 +58,7 @@ def wait_for_ready(url: str, timeout: int = 120) -> None:
             health = client.cluster.health(wait_for_status="yellow", request_timeout=5)
             if health.get("status") in ("yellow", "green"):
                 return
-        except Exception:
+        except TransportError:
             pass
         time.sleep(2)
     raise TimeoutError(f"OpenSearch at {url} did not become ready within {timeout}s")
