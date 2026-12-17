@@ -2,6 +2,7 @@ import logging
 
 import retry
 from opensearchpy import OpenSearch
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError, ConnectionTimeout
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def _await_mapping_creation(client: OpenSearch, index_name: str, property_name: 
     _check_mapping(client, index_name, property_name, property_type)
 
 
-@retry.retry(tries=6, delay=2, backoff=2, logger=logger)
+@retry.retry(exceptions=(OpenSearchConnectionError, ConnectionTimeout), tries=6, delay=2, backoff=2, logger=logger)
 def ensure_index_has_mapping(client: OpenSearch, index_name: str) -> None:
     """
     Ensures the index has mapping metadata, without adding or altering any field mappings.
