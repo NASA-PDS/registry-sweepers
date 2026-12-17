@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime
+from datetime import timezone
 
-from pds.registrysweepers.reindexer.main import generate_updates
 from pds.registrysweepers.reindexer.constants import REINDEXER_FLAG_METADATA_KEY
+from pds.registrysweepers.reindexer.main import generate_updates
 
 
 _TS = datetime(2024, 1, 1, tzinfo=timezone.utc)

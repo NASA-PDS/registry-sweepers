@@ -2,7 +2,8 @@ import logging
 
 import retry
 from opensearchpy import OpenSearch
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError, ConnectionTimeout
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
+from opensearchpy.exceptions import ConnectionTimeout
 
 logger = logging.getLogger(__name__)
 
