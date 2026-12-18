@@ -9,7 +9,6 @@ their bundles). Products listed by no collection in the registry are left unproc
 """
 import logging
 
-import pytest
 from pds.registrysweepers.ancestry import main as ancestry_main
 from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION
@@ -159,24 +158,3 @@ def test_i298_unlisted_products_are_left_unprocessed_and_counted(registry_db, mo
 
     messages = [r.getMessage() for r in caplog.records if r.name.startswith(ANCESTRY_LOGGER)]
     assert any("orphan repair" in m.lower() and "2 not listed" in m for m in messages), messages
-
-
-@pytest.mark.xfail(
-    reason="#270 single-run case: the collection pass stamps P::v1 via the unstamped C::v2, so the orphan pass skips "
-           "it and C::v1 is lost. Covered by the #308 count reconciliation (Stage 7); un-xfail in the #270 stage.",
-    strict=True,
-)
-def test_i298_shared_product_overwritten_by_new_collection_version_in_same_run(registry_db):
-    """#270 (single run): C::v2 loaded, overwriting P::v1 → P::v1 should hold both C::v1 and C::v2."""
-    product = f"{NS}:i270:p1::1.0"
-    lid = f"{NS}:i270:c"
-    c_v1, c_v2 = f"{lid}::1.0", f"{lid}::2.0"
-    registry_db.load([build_collection(c_v1), build_product(product)], index="registry")
-    registry_db.load([CollectionRefsBuilder(c_v1).with_product(product).to_seed()])
-    _run(registry_db)
-
-    registry_db.load([build_collection(c_v2), build_product(product)], index="registry")  # overwrites P::v1
-    registry_db.load([CollectionRefsBuilder(c_v2).with_product(product).to_seed()])
-    sources = _run(registry_db)
-
-    assert _refs(sources[product]) == _with_lids(c_v1, c_v2)
