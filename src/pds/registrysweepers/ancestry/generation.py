@@ -24,6 +24,7 @@ from pds.registrysweepers.utils.misc import limit_log_length
 from pds.registrysweepers.utils.productidentifiers.factory import PdsProductIdentifierFactory
 from pds.registrysweepers.utils.productidentifiers.pdslid import PdsLid
 from pds.registrysweepers.utils.productidentifiers.pdslidvid import PdsLidVid
+from pds.registrysweepers.utils.productidentifiers.pdsproductidentifier import PdsProductIdentifier
 
 log = logging.getLogger(__name__)
 
@@ -102,10 +103,7 @@ def process_collection_bundle_ancestry(
         try:
             bundle_lidvid = PdsLidVid.from_string(bundle_doc["_source"]["lidvid"])
             bundle_update_record = bundle_update_records_by_bundle_lidvid[bundle_lidvid]
-            referenced_collection_identifiers = [
-                PdsProductIdentifierFactory.from_string(id)
-                for id in coerce_list_type(bundle_doc["_source"]["ref_lid_collection"])
-            ]
+            referenced_collection_identifiers = get_referenced_collection_identifiers(bundle_doc["_source"])
         except (ValueError, KeyError) as err:
             log.warning(
                 limit_log_length(
@@ -160,6 +158,32 @@ def process_collection_bundle_ancestry(
 
     collection_and_bundle_update_records = chain(pending_collection_update_records, bundle_update_records_by_bundle_lidvid.values())
     return collection_and_bundle_update_records, bundle_lidvids_by_collection_lidvid
+
+
+def get_referenced_collection_identifiers(bundle_source: Dict) -> List[PdsProductIdentifier]:
+    """
+    Return the collection identifiers a bundle references, each to be linked by its own rule
+    (NASA-PDS/registry-sweepers#305):
+      - a pinned LIDVID (from ref_lidvid_collection, or a LIDVID found in ref_lid_collection) links only that version
+      - a LID from ref_lid_collection links every version of the collection, unless this bundle also pins a version of
+        that collection - Harvest derives the bare LID of each lidvid_reference into ref_lid_collection, so a pinned
+        collection is always also listed there by LID
+
+    Raises ValueError for an unparseable identifier, and KeyError if the bundle lists no collections at all.
+    """
+    lid_field_values = coerce_list_type(bundle_source["ref_lid_collection"]) if "ref_lid_collection" in bundle_source else None
+    lidvid_field_values = coerce_list_type(bundle_source.get("ref_lidvid_collection", []))
+    if lid_field_values is None and not lidvid_field_values:
+        raise KeyError("ref_lid_collection")
+
+    identifiers = [PdsProductIdentifierFactory.from_string(value) for value in [*(lid_field_values or []), *lidvid_field_values]]
+    pinned_lidvids = {identifier for identifier in identifiers if isinstance(identifier, PdsLidVid)}
+    pinned_lids = {lidvid.lid for lidvid in pinned_lidvids}
+    unpinned_lids = {
+        identifier for identifier in identifiers if isinstance(identifier, PdsLid) and identifier not in pinned_lids
+    }
+
+    return [*sorted(pinned_lidvids, key=str), *sorted(unpinned_lids, key=str)]
 
 
 def select_pending_collection_records(

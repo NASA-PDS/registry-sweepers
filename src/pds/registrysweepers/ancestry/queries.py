@@ -52,7 +52,9 @@ def query_for_pending_bundles(client: OpenSearch) -> Iterable[Dict]:
     from pds.registrysweepers.utils.db import query_registry_db_with_search_after
 
     query = product_class_query_factory(ProductClass.BUNDLE)
-    _source = {"includes": ["lidvid", "ref_lid_collection", SWEEPERS_ANCESTRY_VERSION_METADATA_KEY]}
+    _source = {
+        "includes": ["lidvid", "ref_lid_collection", "ref_lidvid_collection", SWEEPERS_ANCESTRY_VERSION_METADATA_KEY]
+    }
     docs = query_registry_db_with_search_after(client, resolve_multitenant_index_name(client, "registry"), query,
                                                _source)
 

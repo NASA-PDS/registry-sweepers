@@ -33,6 +33,16 @@ The script fails if a name would be both a leaf field and an object after conver
 
 <!-- TODO: record which deployment and date the en-registry* mappings were exported from. -->
 
+### Manual additions
+
+These fields are not in the exported mapping and were added by hand. Re-add them after a
+refresh unless the new export already contains them:
+
+| Field | Type | Why |
+|---|---|---|
+| `ref_lidvid_collection` | `keyword` | Written by Harvest for bundles listing collections by `lidvid_reference` (read by the ancestry sweeper, NASA-PDS/registry-sweepers#305). The exported node had no such bundles; production maps it as `keyword` (see `special_case_property_types_by_name` in `reindexer/main.py`). |
+| `ref_lidvid_collection_secondary` | `keyword` | Secondary-member counterpart of the above; same production mapping. |
+
 To refresh, prefer exporting `GET <node>-registry-structured*/_mapping` from a structured
 deployment directly (it can be dropped in as-is); otherwise export the flat mappings and
 re-run the converter.

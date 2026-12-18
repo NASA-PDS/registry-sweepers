@@ -36,7 +36,14 @@ class ProductDocumentBuilder:
         return self
 
     def with_collection_lidvid_reference(self, collection_lidvid: str) -> "ProductDocumentBuilder":
+        """
+        Add a collection referenced by lidvid_reference. Like Harvest, also derive its bare LID into
+        ref_lid_collection (once), so seed docs carry both fields as production bundles do.
+        """
         self.ref_lidvid_collection.append(collection_lidvid)
+        collection_lid = collection_lidvid.split("::")[0]
+        if collection_lid not in self.ref_lid_collection:
+            self.ref_lid_collection.append(collection_lid)
         return self
 
     def build(self) -> Dict:
