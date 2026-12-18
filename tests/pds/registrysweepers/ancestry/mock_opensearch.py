@@ -5,6 +5,7 @@ This module provides a mock implementation of the OpenSearch client that:
 2. Returns configured test responses
 3. Tracks all search and bulk calls for verification in tests
 """
+import copy
 import logging
 import re
 from typing import Any
@@ -91,7 +92,7 @@ class MockOpenSearchClient:
                 try:
                     if matcher(body):
                         logger.debug(f"Matched response for pattern: {idx_pattern}")
-                        return response
+                        return self._with_sort_values(response, kwargs.get('sort'))
                 except Exception as e:
                     logger.warning(f"Query matcher raised exception: {e}")
                     continue
@@ -99,6 +100,25 @@ class MockOpenSearchClient:
         # Return default empty response if no match
         logger.debug("No matching response found, returning default empty result")
         return self._default_search_response
+
+    @staticmethod
+    def _with_sort_values(response: Dict, sort_fields: Optional[List[str]]) -> Dict:
+        """Return a copy of response whose hits carry a 'sort' array, as real OpenSearch does for sorted searches.
+
+        Values are taken from _id for '_id' and from the (dotted-key) _source otherwise. Hits which already specify
+        'sort' are left as-is. The registered response is not mutated.
+        """
+        if not sort_fields:
+            return response
+
+        response = copy.deepcopy(response)
+        for hit in response.get('hits', {}).get('hits', []):
+            if 'sort' not in hit:
+                hit['sort'] = [
+                    hit.get('_id') if field == '_id' else hit.get('_source', {}).get(field)
+                    for field in sort_fields
+                ]
+        return response
 
     def bulk(self, body: str, **kwargs) -> Dict:
         """Mock OpenSearch bulk operation.
@@ -200,6 +220,20 @@ class MockIndicesClient:
         })
         logger.debug(f"Mock put_mapping called: index={index}")
         return {'acknowledged': True}
+
+    def get_field_mapping(self, fields: str, index: str, **kwargs) -> Dict:
+        """Mock get_field_mapping operation, reporting every requested field as mapped.
+
+        Args:
+            fields: Comma-separated field names
+            index: Index name
+            **kwargs: Additional parameters
+
+        Returns:
+            Field mapping response dict
+        """
+        logger.debug(f"Mock get_field_mapping called: index={index}, fields={fields}")
+        return {index: {'mappings': {f: {'full_name': f, 'mapping': {}} for f in fields.split(',')}}}
 
     def exists(self, index: str) -> bool:
         """Mock index existence check.

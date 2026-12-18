@@ -146,12 +146,13 @@ def process_collection_bundle_ancestry(
 
 def bundle_update_records_from_docs(docs: Iterable[dict]) -> Iterable[ProductUpdateRecord]:
     """
-    Generate ProductUpdateRecords from bundle docs, indicating whether they are up-to-date or require processing.
+    Generate ProductUpdateRecords from bundle docs, marking each as skippable if it has already been processed with the
+    current version of the ancestry sweeper software.
     """
     for doc in docs:
         try:
             sweeper_version_in_doc = doc["_source"].get(SWEEPERS_ANCESTRY_VERSION_METADATA_KEY, 0)
-            skip_write = sweeper_version_in_doc >= SWEEPERS_ANCESTRY_VERSION
+            skip_write = sweeper_version_in_doc == SWEEPERS_ANCESTRY_VERSION
             yield ProductUpdateRecord(product=PdsLidVid.from_string(doc["_source"]["lidvid"]),
                                       skip_write=skip_write)
         except (ValueError, KeyError) as err:
