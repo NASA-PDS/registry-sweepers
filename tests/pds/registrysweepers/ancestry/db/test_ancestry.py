@@ -307,19 +307,24 @@ def _lid(lidvid: str) -> str:
 
 def test_version_filtering(registry_db, snapshot):
     """
-    Only collections not already at the current ancestry version are processed; the
-    filter is applied by the OpenSearch query.
+    Collections not at the current ancestry version are processed. A collection is skipped
+    entirely only if it is at the current version AND already holds every bundle reference
+    the current bundles require (a stamped collection missing one is reprocessed, #301).
     """
     unversioned = "urn:nasa:pds:vf:unversioned::1.0"
     old_version = "urn:nasa:pds:vf:old::1.0"
     current = "urn:nasa:pds:vf:current::1.0"
     bundle = "urn:nasa:pds:vf:bundle::1.0"
 
+    # Consistent: stamped with the current version and already linked to the bundle which references it.
+    current_collection = build_collection(current, ancestry_version=SWEEPERS_ANCESTRY_VERSION)
+    current_collection["_source"][ANCESTRY_REFS_METADATA_KEY] = [_lid(bundle), bundle]
+
     registry_db.load(
         [_bundle(bundle, _lid(unversioned), _lid(old_version), _lid(current)),
          build_collection(unversioned),
          build_collection(old_version, ancestry_version=SWEEPERS_ANCESTRY_VERSION - 1),
-         build_collection(current, ancestry_version=SWEEPERS_ANCESTRY_VERSION),
+         current_collection,
          build_product(f"{_lid(current)}:p1::1.0")],
         index="registry",
     )
@@ -334,9 +339,9 @@ def test_version_filtering(registry_db, snapshot):
         assert src[SWEEPERS_ANCESTRY_VERSION_METADATA_KEY] == SWEEPERS_ANCESTRY_VERSION
         assert _refs(src) == {bundle, _lid(bundle)}, f"{coll_id} should have been processed"
 
-    # Already-current collection is skipped entirely: no bundle ancestry, and its
-    # members are not processed either.
-    assert ANCESTRY_REFS_METADATA_KEY not in _source_by_id(reg_docs, current)
+    # Consistent collection is skipped entirely: left exactly as seeded, and its members
+    # are not processed either.
+    assert _source_by_id(reg_docs, current) == current_collection["_source"]
     assert ANCESTRY_REFS_METADATA_KEY not in _source_by_id(reg_docs, f"{_lid(current)}:p1::1.0")
 
     assert reg_docs == snapshot

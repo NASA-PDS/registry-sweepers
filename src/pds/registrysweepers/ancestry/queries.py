@@ -5,6 +5,7 @@ from typing import Dict
 from typing import Iterable
 
 from opensearchpy import OpenSearch
+from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.runtimeconstants import AncestryRuntimeConstants
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION_METADATA_KEY
@@ -59,7 +60,12 @@ def query_for_pending_bundles(client: OpenSearch) -> Iterable[Dict]:
 
 
 def query_for_pending_collections(client: OpenSearch) -> Iterable[Dict]:
-    """Query the registry for all collection LIDVIDs which require ancestry processing"""
+    """
+    Query the registry for all collection LIDVIDs not stamped with the current ancestry version.
+
+    N.B. the ancestry sweeper no longer relies on this alone to select collections for processing: a stamped
+    collection is also reprocessed if it lacks a bundle reference (see query_for_all_collections()).
+    """
     from pds.registrysweepers.utils.db import query_registry_db_with_search_after
 
     query = product_class_query_factory(ProductClass.COLLECTION)
@@ -68,6 +74,23 @@ def query_for_pending_collections(client: OpenSearch) -> Iterable[Dict]:
     )
 
     _source = {"includes": ["lidvid", SWEEPERS_ANCESTRY_VERSION_METADATA_KEY]}
+    docs = query_registry_db_with_search_after(client, resolve_multitenant_index_name(client, "registry"), query,
+                                               _source)
+
+    return docs
+
+
+def query_for_all_collections(client: OpenSearch) -> Iterable[Dict]:
+    """
+    Query the registry for every collection, whatever its ancestry version, with its current ancestry refs.
+
+    Used to reconcile every collection's bundle ancestry against the bundles currently in the registry
+    (NASA-PDS/registry-sweepers#301), so that a bundle loaded after its collection was processed is still linked.
+    """
+    from pds.registrysweepers.utils.db import query_registry_db_with_search_after
+
+    query = product_class_query_factory(ProductClass.COLLECTION)
+    _source = {"includes": ["lidvid", SWEEPERS_ANCESTRY_VERSION_METADATA_KEY, ANCESTRY_REFS_METADATA_KEY]}
     docs = query_registry_db_with_search_after(client, resolve_multitenant_index_name(client, "registry"), query,
                                                _source)
 

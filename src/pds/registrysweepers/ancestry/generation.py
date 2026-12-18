@@ -5,16 +5,18 @@ from itertools import chain
 from typing import Dict
 from typing import Generator
 from typing import Iterable
+from typing import List
 from typing import Mapping
 from typing import Set
 from typing import Tuple
 
 import psutil  # type: ignore
 from opensearchpy import OpenSearch
+from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.productupdaterecord import ProductUpdateRecord
 from pds.registrysweepers.ancestry.queries import query_for_collection_nonaggregate_refs
 from pds.registrysweepers.ancestry.queries import query_for_pending_bundles
-from pds.registrysweepers.ancestry.queries import query_for_pending_collections
+from pds.registrysweepers.ancestry.queries import query_for_all_collections
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION_METADATA_KEY
 from pds.registrysweepers.utils.misc import coerce_list_type
@@ -70,14 +72,20 @@ def process_collection_bundle_ancestry(
     """
     Because the number of bundles and collections is relatively small, we can process all bundle-ancestries at once to
     leverage the existing code.
+
+    Every collection's bundle ancestry is reconciled against all bundles in the registry on every run
+    (NASA-PDS/registry-sweepers#301). A collection is pending, and is processed together with its non-aggregate
+    products, if it is not stamped with the current ancestry version, or if it lacks any bundle reference which the
+    current bundles require. Updates are append-only: bundle references which are no longer justified are not removed.
+
     :param client: OpenSearch client
-    :return: the collection and bundle ProductUpdateRecords, and the LIDVIDs of the bundles referencing each pending
-        collection (keyed by collection LIDVID), for propagation to the collections' non-aggregate products
+    :return: the pending collections' and all bundles' ProductUpdateRecords, and the LIDVIDs of the bundles referencing
+        each pending collection (keyed by collection LIDVID), for propagation to the collections' non-aggregate products
     """
 
     log.info(limit_log_length("Generating ProductUpdateRecords for collections' bundle-ancestries..."))
     bundles_docs = list(query_for_pending_bundles(client))
-    collections_docs = list(query_for_pending_collections(client))
+    collections_docs = list(query_for_all_collections(client))
 
     # Prepare empty ancestry records for collections, with fast access by LID or LIDVID
     collection_update_records_by_collection_lidvid: Mapping[PdsLidVid, ProductUpdateRecord] = get_ancestry_by_collection_lidvid(
@@ -142,13 +150,58 @@ def process_collection_bundle_ancestry(
                 )
         bundle_update_record.mark_processed()
 
+    pending_collection_update_records = select_pending_collection_records(
+        collections_docs, collection_update_records_by_collection_lidvid
+    )
+
     bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
-        collection_lidvid: set(record.direct_ancestor_lidvid_refs)
-        for collection_lidvid, record in collection_update_records_by_collection_lidvid.items()
+        record.product: set(record.direct_ancestor_lidvid_refs) for record in pending_collection_update_records
     }
 
-    collection_and_bundle_update_records = chain(collection_update_records_by_collection_lidvid.values(), bundle_update_records_by_bundle_lidvid.values())
+    collection_and_bundle_update_records = chain(pending_collection_update_records, bundle_update_records_by_bundle_lidvid.values())
     return collection_and_bundle_update_records, bundle_lidvids_by_collection_lidvid
+
+
+def select_pending_collection_records(
+    collections_docs: Iterable[Dict], records_by_collection_lidvid: Mapping[PdsLidVid, ProductUpdateRecord]
+) -> List[ProductUpdateRecord]:
+    """
+    Return the records of collections which require processing: those not stamped with the current ancestry version,
+    and those whose existing ancestry refs lack any of the bundle references in their (freshly-populated) record.
+    """
+    unstamped_count = 0
+    missing_bundle_refs_count = 0
+    pending: List[ProductUpdateRecord] = []
+    for doc in collections_docs:
+        try:
+            record = records_by_collection_lidvid[PdsLidVid.from_string(doc["_source"]["lidvid"])]
+        except (ValueError, KeyError):
+            continue  # already logged when the records were instantiated
+
+        stamped = str(doc["_source"].get(SWEEPERS_ANCESTRY_VERSION_METADATA_KEY)) == str(SWEEPERS_ANCESTRY_VERSION)
+        existing_refs = set(coerce_list_type(doc["_source"].get(ANCESTRY_REFS_METADATA_KEY, [])))
+        desired_refs = {str(ref) for ref in record.direct_ancestor_refs}
+
+        if not stamped:
+            unstamped_count += 1
+            pending.append(record)
+        elif not desired_refs.issubset(existing_refs):
+            missing_bundle_refs_count += 1
+            log.info(
+                limit_log_length(
+                    f"Collection {record.product} is missing bundle references "
+                    f"{sorted(desired_refs - existing_refs)} - it and its non-aggregate products will be reprocessed"
+                )
+            )
+            pending.append(record)
+
+    log.info(
+        limit_log_length(
+            f"{len(pending)} collections require ancestry processing ({unstamped_count} not at current version, "
+            f"{missing_bundle_refs_count} missing bundle references)"
+        )
+    )
+    return pending
 
 
 def bundle_update_records_from_docs(docs: Iterable[dict]) -> Iterable[ProductUpdateRecord]:
