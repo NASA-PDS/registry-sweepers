@@ -45,6 +45,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:malformed:collection:product::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:malformed:bundle",
+        "urn:nasa:pds:malformed:bundle::1.0",
         "urn:nasa:pds:malformed:collection",
         "urn:nasa:pds:malformed:collection::1.0"
       ],

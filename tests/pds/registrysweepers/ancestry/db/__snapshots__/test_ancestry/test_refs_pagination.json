@@ -33,6 +33,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:paginated_collection:product_1::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:paginated_bundle",
+        "urn:nasa:pds:paginated_bundle::1.0",
         "urn:nasa:pds:paginated_collection",
         "urn:nasa:pds:paginated_collection::1.0"
       ],
@@ -47,6 +49,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:paginated_collection:product_2::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:paginated_bundle",
+        "urn:nasa:pds:paginated_bundle::1.0",
         "urn:nasa:pds:paginated_collection",
         "urn:nasa:pds:paginated_collection::1.0"
       ],
@@ -61,6 +65,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:paginated_collection:product_3::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:paginated_bundle",
+        "urn:nasa:pds:paginated_bundle::1.0",
         "urn:nasa:pds:paginated_collection",
         "urn:nasa:pds:paginated_collection::1.0"
       ],

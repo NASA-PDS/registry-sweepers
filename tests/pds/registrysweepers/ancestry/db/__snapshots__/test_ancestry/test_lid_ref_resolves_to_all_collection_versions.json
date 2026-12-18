@@ -47,6 +47,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:lid_ref_collection:product_a::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:lid_ref_bundle",
+        "urn:nasa:pds:lid_ref_bundle::1.0",
         "urn:nasa:pds:lid_ref_collection",
         "urn:nasa:pds:lid_ref_collection::1.0"
       ],
@@ -61,6 +63,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:lid_ref_collection:product_b::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:lid_ref_bundle",
+        "urn:nasa:pds:lid_ref_bundle::1.0",
         "urn:nasa:pds:lid_ref_collection",
         "urn:nasa:pds:lid_ref_collection::2.0"
       ],

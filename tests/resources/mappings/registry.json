@@ -1309,6 +1309,12 @@
       "ref_lid_collection_secondary": {
         "type": "keyword"
       },
+      "ref_lidvid_collection": {
+        "type": "keyword"
+      },
+      "ref_lidvid_collection_secondary": {
+        "type": "keyword"
+      },
       "ref_lid_document": {
         "type": "keyword"
       },
