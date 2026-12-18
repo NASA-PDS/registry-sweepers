@@ -94,6 +94,8 @@ class CollectionRefsBuilder:
             "_source": {
                 "collection_lidvid": self.collection_lidvid,
                 "batch_id": self.batch_id,
+                # as written by Harvest: the number of products listed in this batch document
+                "batch_size": len(self.product_lidvids),
                 "product_lidvid": self.product_lidvids,
             },
         }

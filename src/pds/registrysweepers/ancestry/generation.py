@@ -93,6 +93,40 @@ def process_collection_bundle_ancestry(
     bundles_docs = list(query_for_pending_bundles(client))
     collections_docs = list(query_for_all_collections(client))
 
+    collection_update_records_by_collection_lidvid, bundle_update_records_by_bundle_lidvid = link_bundles_to_collections(
+        bundles_docs, collections_docs
+    )
+
+    pending_collection_update_records = select_pending_collection_records(
+        collections_docs, collection_update_records_by_collection_lidvid
+    )
+
+    bundle_lidvids_by_any_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
+        collection_lidvid: set(record.direct_ancestor_lidvid_refs)
+        for collection_lidvid, record in collection_update_records_by_collection_lidvid.items()
+    }
+    bundle_lidvids_by_pending_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
+        record.product: bundle_lidvids_by_any_collection_lidvid[record.product]
+        for record in pending_collection_update_records
+    }
+
+    collection_and_bundle_update_records = chain(pending_collection_update_records, bundle_update_records_by_bundle_lidvid.values())
+    return (
+        collection_and_bundle_update_records,
+        bundle_lidvids_by_pending_collection_lidvid,
+        bundle_lidvids_by_any_collection_lidvid,
+    )
+
+
+def link_bundles_to_collections(
+        bundles_docs: List[Dict], collections_docs: List[Dict]
+) -> Tuple[Mapping[PdsLidVid, ProductUpdateRecord], Mapping[PdsLidVid, ProductUpdateRecord]]:
+    """
+    Create a ProductUpdateRecord for each collection and bundle, and add each bundle to the record of every collection
+    version it references (see get_referenced_collection_identifiers()).
+
+    :return: the collection records keyed by collection LIDVID, and the bundle records keyed by bundle LIDVID
+    """
     # Prepare empty ancestry records for collections, with fast access by LID or LIDVID
     collection_update_records_by_collection_lidvid: Mapping[PdsLidVid, ProductUpdateRecord] = get_ancestry_by_collection_lidvid(
         collections_docs
@@ -153,25 +187,15 @@ def process_collection_bundle_ancestry(
                 )
         bundle_update_record.mark_processed()
 
-    pending_collection_update_records = select_pending_collection_records(
-        collections_docs, collection_update_records_by_collection_lidvid
-    )
+    return collection_update_records_by_collection_lidvid, bundle_update_records_by_bundle_lidvid
 
-    bundle_lidvids_by_any_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
-        collection_lidvid: set(record.direct_ancestor_lidvid_refs)
-        for collection_lidvid, record in collection_update_records_by_collection_lidvid.items()
-    }
-    bundle_lidvids_by_pending_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
-        record.product: bundle_lidvids_by_any_collection_lidvid[record.product]
-        for record in pending_collection_update_records
-    }
 
-    collection_and_bundle_update_records = chain(pending_collection_update_records, bundle_update_records_by_bundle_lidvid.values())
-    return (
-        collection_and_bundle_update_records,
-        bundle_lidvids_by_pending_collection_lidvid,
-        bundle_lidvids_by_any_collection_lidvid,
+def get_bundle_lidvids_by_collection_lidvid(client: OpenSearch) -> Mapping[PdsLidVid, Set[PdsLidVid]]:
+    """Map every collection in the registry onto the LIDVIDs of the bundles currently referencing it."""
+    collection_records, _ = link_bundles_to_collections(
+        list(query_for_pending_bundles(client)), list(query_for_all_collections(client))
     )
+    return {lidvid: set(record.direct_ancestor_lidvid_refs) for lidvid, record in collection_records.items()}
 
 
 def get_referenced_collection_identifiers(bundle_source: Dict) -> List[PdsProductIdentifier]:

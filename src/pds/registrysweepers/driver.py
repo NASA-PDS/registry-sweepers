@@ -63,6 +63,7 @@ from typing import Callable
 from pds.registrysweepers import legacy_registry_sync
 from pds.registrysweepers import provenance
 from pds.registrysweepers.ancestry import main as ancestry
+from pds.registrysweepers.ancestry import reconcile as ancestry_reconcile
 from pds.registrysweepers.reindexer import main as reindexer
 from pds.registrysweepers.utils import configure_logging
 from pds.registrysweepers.utils import parse_log_level
@@ -75,6 +76,8 @@ from pds.registrysweepers.utils.misc import limit_log_length
 SWEEPER_REGISTRY = {
     "provenance": provenance.run,
     "ancestry": ancestry.run,
+    # count-based membership reconciliation (#308) - not in DEFAULT_SWEEPERS: schedule it separately, on a slower cadence
+    "ancestry-reconcile": ancestry_reconcile.run,
     "reindexer": reindexer.run,
     "legacy-sync": legacy_registry_sync.run,
 }
