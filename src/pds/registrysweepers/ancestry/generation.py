@@ -1,6 +1,7 @@
 import logging
 from collections import namedtuple
 from collections.abc import Iterator
+from itertools import batched
 from itertools import chain
 from typing import Dict
 from typing import Generator
@@ -17,6 +18,8 @@ from pds.registrysweepers.ancestry.productupdaterecord import ProductUpdateRecor
 from pds.registrysweepers.ancestry.queries import query_for_collection_nonaggregate_refs
 from pds.registrysweepers.ancestry.queries import query_for_pending_bundles
 from pds.registrysweepers.ancestry.queries import query_for_all_collections
+from pds.registrysweepers.ancestry.queries import query_for_collections_listing_products
+from pds.registrysweepers.ancestry.queries import query_for_unprocessed_nonaggregates
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION
 from pds.registrysweepers.ancestry.versioning import SWEEPERS_ANCESTRY_VERSION_METADATA_KEY
 from pds.registrysweepers.utils.misc import coerce_list_type
@@ -69,7 +72,8 @@ def get_ancestry_by_collection_lid(
 
 
 def process_collection_bundle_ancestry(
-        client: OpenSearch) -> Tuple[Iterable[ProductUpdateRecord], Mapping[PdsLidVid, Set[PdsLidVid]]]:
+        client: OpenSearch
+) -> Tuple[Iterable[ProductUpdateRecord], Mapping[PdsLidVid, Set[PdsLidVid]], Mapping[PdsLidVid, Set[PdsLidVid]]]:
     """
     Because the number of bundles and collections is relatively small, we can process all bundle-ancestries at once to
     leverage the existing code.
@@ -80,8 +84,9 @@ def process_collection_bundle_ancestry(
     current bundles require. Updates are append-only: bundle references which are no longer justified are not removed.
 
     :param client: OpenSearch client
-    :return: the pending collections' and all bundles' ProductUpdateRecords, and the LIDVIDs of the bundles referencing
-        each pending collection (keyed by collection LIDVID), for propagation to the collections' non-aggregate products
+    :return: the pending collections' and all bundles' ProductUpdateRecords; the LIDVIDs of the bundles referencing
+        each pending collection (keyed by collection LIDVID), for propagation to the collections' non-aggregate
+        products; and the same mapping for every collection in the registry, for the orphan repair (#298)
     """
 
     log.info(limit_log_length("Generating ProductUpdateRecords for collections' bundle-ancestries..."))
@@ -152,12 +157,21 @@ def process_collection_bundle_ancestry(
         collections_docs, collection_update_records_by_collection_lidvid
     )
 
-    bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
-        record.product: set(record.direct_ancestor_lidvid_refs) for record in pending_collection_update_records
+    bundle_lidvids_by_any_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
+        collection_lidvid: set(record.direct_ancestor_lidvid_refs)
+        for collection_lidvid, record in collection_update_records_by_collection_lidvid.items()
+    }
+    bundle_lidvids_by_pending_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
+        record.product: bundle_lidvids_by_any_collection_lidvid[record.product]
+        for record in pending_collection_update_records
     }
 
     collection_and_bundle_update_records = chain(pending_collection_update_records, bundle_update_records_by_bundle_lidvid.values())
-    return collection_and_bundle_update_records, bundle_lidvids_by_collection_lidvid
+    return (
+        collection_and_bundle_update_records,
+        bundle_lidvids_by_pending_collection_lidvid,
+        bundle_lidvids_by_any_collection_lidvid,
+    )
 
 
 def get_referenced_collection_identifiers(bundle_source: Dict) -> List[PdsProductIdentifier]:
@@ -277,3 +291,64 @@ def process_collection_ancestries_for_nonaggregates(
         collection_complete_update_record = ProductUpdateRecord(collection_lidvid)
         collection_complete_update_record.mark_processed()
         yield collection_complete_update_record
+
+
+def process_orphaned_nonaggregates(
+        client: OpenSearch,
+        bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]],
+        batch_size: int = 1000,
+) -> Iterator[ProductUpdateRecord]:
+    """
+    Yield updates linking each non-aggregate product not at the current ancestry version to every collection in the
+    registry whose refs list it, and to those collections' bundles (NASA-PDS/registry-sweepers#298).
+
+    This reaches products which the collection pass cannot: those loaded, listed or overwritten after their collection
+    was processed. Products listed by no collection in the registry are left unprocessed (no update is yielded), and
+    counted in the log.
+
+    N.B. a refs document listing a product under a collection which is not in the registry is ignored. This relies on
+    Harvest never writing refs for a collection before loading the collection itself (assumption noted on #298).
+
+    :param bundle_lidvids_by_collection_lidvid: every collection in the registry, mapped onto the LIDVIDs of the bundles
+        which reference it, as produced by process_collection_bundle_ancestry()
+    """
+    known_collections_by_str = {str(lidvid): lidvid for lidvid in bundle_lidvids_by_collection_lidvid}
+    found_count = 0
+    repaired_count = 0
+    unlisted_count = 0
+
+    orphan_lidvids = (doc["_source"]["lidvid"] for doc in query_for_unprocessed_nonaggregates(client))
+    for batch in batched(orphan_lidvids, batch_size):
+        found_count += len(batch)
+        collections_by_product = query_for_collections_listing_products(client, batch)
+
+        for product_lidvid_str in batch:
+            collection_lidvids = [
+                known_collections_by_str[c]
+                for c in sorted(collections_by_product.get(product_lidvid_str, set()))
+                if c in known_collections_by_str
+            ]
+            if not collection_lidvids:
+                unlisted_count += 1
+                continue
+
+            try:
+                product_lidvid = PdsLidVid.from_string(product_lidvid_str)
+            except ValueError as err:
+                log.warning(limit_log_length(f"Skipping orphan with unparseable LIDVID {product_lidvid_str!r}: {err}"))
+                continue
+
+            ancestor_refs: Set[PdsProductIdentifier] = set(collection_lidvids)
+            for collection_lidvid in collection_lidvids:
+                ancestor_refs.update(bundle_lidvids_by_collection_lidvid[collection_lidvid])
+
+            repaired_count += 1
+            yield ProductUpdateRecord(product=product_lidvid, direct_ancestor_refs=ancestor_refs)
+
+    log.info(
+        limit_log_length(
+            f"Orphan repair: {found_count} non-aggregate products not at the current ancestry version, "
+            f"{repaired_count} linked to the collections whose refs list them, "
+            f"{unlisted_count} not listed by any collection in the registry (left unprocessed)"
+        )
+    )

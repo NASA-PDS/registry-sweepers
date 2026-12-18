@@ -3,6 +3,8 @@ from enum import auto
 from enum import Enum
 from typing import Dict
 from typing import Iterable
+from typing import Mapping
+from typing import Set
 
 from opensearchpy import OpenSearch
 from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
@@ -132,6 +134,52 @@ def query_for_collection_nonaggregate_refs(
     for doc in docs:
         for ref in doc["_source"].get("product_lidvid", []):
             yield PdsLidVid.from_string(ref)
+
+
+def query_for_unprocessed_nonaggregates(client: OpenSearch) -> Iterable[Dict]:
+    """
+    Query the registry for non-aggregate products not stamped with the current ancestry version: never processed,
+    overwritten by Harvest (which wipes the stamp), or stamped by an older version (NASA-PDS/registry-sweepers#298).
+    """
+    query = product_class_query_factory(ProductClass.NON_AGGREGATE)
+    query["query"]["bool"]["must_not"].append(_is_at_current_ancestry_version())
+    _source = {"includes": ["lidvid"]}
+    return query_registry_db_with_search_after(client, resolve_multitenant_index_name(client, "registry"), query,
+                                               _source)
+
+
+def query_for_collections_listing_products(
+        client: OpenSearch, product_lidvids: Iterable[str]
+) -> Mapping[str, Set[str]]:
+    """
+    Return, for each of the given product LIDVIDs listed by any registry-refs document, the set of collection LIDVIDs
+    whose refs list it. Products listed by no refs document are absent from the result.
+    """
+    wanted = set(product_lidvids)
+    if not wanted:
+        return {}
+
+    query: Dict = {"query": {"bool": {"filter": [{"terms": {"product_lidvid": sorted(wanted)}}]}}}
+    _source = {"includes": ["collection_lidvid", "product_lidvid"]}
+    docs = query_registry_db_with_search_after(
+        client,
+        resolve_multitenant_index_name(client, "registry-refs"),
+        query,
+        _source,
+        page_size=AncestryRuntimeConstants.nonaggregate_ancestry_records_query_page_size,
+        request_timeout_seconds=30,
+        sort_fields=["collection_lidvid", "batch_id"],
+    )
+
+    collections_by_product: Dict[str, Set[str]] = {}
+    for doc in docs:
+        collection_lidvid = doc["_source"].get("collection_lidvid")
+        if collection_lidvid is None:
+            continue
+        for product_lidvid in wanted.intersection(doc["_source"].get("product_lidvid", [])):
+            collections_by_product.setdefault(product_lidvid, set()).add(collection_lidvid)
+
+    return collections_by_product
 
 
 def _orphaned_docs_query() -> Dict:

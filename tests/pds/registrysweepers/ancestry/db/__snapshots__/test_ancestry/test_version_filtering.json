@@ -34,6 +34,13 @@
     "_source": {
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:vf:current:p1::1.0",
+      "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:vf:bundle",
+        "urn:nasa:pds:vf:bundle::1.0",
+        "urn:nasa:pds:vf:current",
+        "urn:nasa:pds:vf:current::1.0"
+      ],
+      "ops:Registry_Sweepers.ops:ancestry_software_version": "<SWEEPERS_ANCESTRY_VERSION>",
       "product_class": "Product_Observational",
       "title": "Test Product"
     }

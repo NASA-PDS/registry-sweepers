@@ -5,6 +5,7 @@ from typing import Callable
 from typing import Dict
 from typing import Iterable
 from typing import List
+from typing import Mapping
 from typing import Optional
 from typing import Set
 from typing import Tuple
@@ -15,6 +16,7 @@ from pds.registrysweepers.ancestry.ancestryrecord import AncestryRecord
 from pds.registrysweepers.ancestry.constants import ANCESTRY_REFS_METADATA_KEY
 from pds.registrysweepers.ancestry.generation import process_collection_ancestries_for_nonaggregates
 from pds.registrysweepers.ancestry.generation import process_collection_bundle_ancestry
+from pds.registrysweepers.ancestry.generation import process_orphaned_nonaggregates
 from pds.registrysweepers.ancestry.productupdaterecord import ProductUpdateRecord
 from pds.registrysweepers.ancestry.queries import get_deferred_update_documents_without_content
 from pds.registrysweepers.ancestry.queries import get_orphaned_documents
@@ -29,6 +31,7 @@ from pds.registrysweepers.utils.db.client import get_userpass_opensearch_client
 from pds.registrysweepers.utils.db.indexing import ensure_index_mapping
 from pds.registrysweepers.utils.db.multitenancy import resolve_multitenant_index_name
 from pds.registrysweepers.utils.db.update import Update
+from pds.registrysweepers.utils.productidentifiers.pdslidvid import PdsLidVid
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +48,11 @@ def run(
     log.info(f"Starting ancestry v{SWEEPERS_ANCESTRY_VERSION} sweeper processing...")
 
     log.info("Updating bundle ancestries for collections...")
-    bundle_and_collection_update_records, bundle_lidvids_by_collection_lidvid = process_collection_bundle_ancestry(
-        client)
+    (
+        bundle_and_collection_update_records,
+        bundle_lidvids_by_collection_lidvid,
+        bundle_lidvids_by_any_collection_lidvid,
+    ) = process_collection_bundle_ancestry(client)
 
     logging.info("Updating collection and bundle ancestries for non-aggregate products...")
     collection_nonaggregate_refs_updates = process_collection_ancestries_for_nonaggregates(
@@ -122,6 +128,9 @@ def run(
         # Force a refresh to prevent read-after-write consistency from hiding the applied updates
         client.indices.refresh(index=registry_index_name)
 
+    if bulk_updates_sink is None:
+        repair_orphaned_nonaggregates(client, registry_index_name, bundle_lidvids_by_any_collection_lidvid)
+
     remaining_orphaned_docs = get_orphaned_documents(client, registry_index_name)
     remaining_orphaned_doc_ids = {doc.get("_id") for doc in remaining_orphaned_docs}
     remaining_orphaned_docs_count = len(remaining_orphaned_doc_ids)
@@ -139,6 +148,28 @@ def run(
         log.info(f'{remaining_orphaned_docs_count} orphaned documents remain in {registry_index_name}')
 
     log.info("Ancestry sweeper processing complete!")
+
+
+def repair_orphaned_nonaggregates(
+        client: OpenSearch,
+        registry_index_name: str,
+        bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]],
+) -> None:
+    """
+    Link non-aggregate products which the collection pass could not reach (NASA-PDS/registry-sweepers#298): those
+    loaded, listed or overwritten after their collection was processed. See process_orphaned_nonaggregates().
+    """
+    log.info("Repairing ancestry of orphaned non-aggregate products...")
+
+    # Make this run's writes visible, so products it has just processed are not selected as orphans
+    client.indices.refresh(index=registry_index_name)
+
+    orphan_updates = (update_from_record(record)
+                      for record in process_orphaned_nonaggregates(client, bundle_lidvids_by_collection_lidvid))
+
+    # Every selected orphan exists, so a missing document is not deferred: it was deleted mid-run
+    write_updated_docs(client, orphan_updates, index_name=registry_index_name, defer_on_missing_document=False)
+    client.indices.refresh(index=registry_index_name)
 
 
 def convert_records_to_updates(
