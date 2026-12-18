@@ -45,10 +45,12 @@ def run(
     log.info(f"Starting ancestry v{SWEEPERS_ANCESTRY_VERSION} sweeper processing...")
 
     log.info("Updating bundle ancestries for collections...")
-    bundle_and_collection_update_records = process_collection_bundle_ancestry(client)
+    bundle_and_collection_update_records, bundle_lidvids_by_collection_lidvid = process_collection_bundle_ancestry(
+        client)
 
-    logging.info("Updating collection ancestries for non-aggregate products...")
-    collection_nonaggregate_refs_updates = process_collection_ancestries_for_nonaggregates(client)
+    logging.info("Updating collection and bundle ancestries for non-aggregate products...")
+    collection_nonaggregate_refs_updates = process_collection_ancestries_for_nonaggregates(
+        client, bundle_lidvids_by_collection_lidvid)
 
     product_update_records_to_write = filter(lambda r: not r._skip_write, chain(bundle_and_collection_update_records,
                                                                                 collection_nonaggregate_refs_updates))

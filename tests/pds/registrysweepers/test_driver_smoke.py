@@ -58,4 +58,6 @@ def test_driver_smoke(registry_db):
 
     product = docs[product_id]
     assert product[SWEEPERS_ANCESTRY_VERSION_METADATA_KEY] == SWEEPERS_ANCESTRY_VERSION
-    assert set(product[ANCESTRY_REFS_METADATA_KEY]) == {collection_lid, collection_lidvid}
+    assert set(product[ANCESTRY_REFS_METADATA_KEY]) == {
+        collection_lid, collection_lidvid, "urn:nasa:pds:smoke:bundle", bundle_lidvid,
+    }

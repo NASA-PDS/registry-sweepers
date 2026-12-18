@@ -80,10 +80,12 @@ def query_for_collection_nonaggregate_refs(
     # Query the registry-refs index for the contents of the given collection
     from pds.registrysweepers.utils.db import query_registry_db_with_search_after
 
+    # N.B. refs documents are not filtered on ancestry version. The sweeper never stamps refs documents, so such a
+    # filter could only ever hide members of a collection being (re)processed, e.g. behind a legacy stamp left by an
+    # older sweeper version which happens to equal the current version.
     query: Dict = {
         "query": {
             "bool": {
-                "must_not": [_is_at_current_ancestry_version()],
                 "filter": [{"term": {"collection_lidvid": str(collection_lidvid)}}],
             }
         },

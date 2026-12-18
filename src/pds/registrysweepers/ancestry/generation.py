@@ -7,6 +7,7 @@ from typing import Generator
 from typing import Iterable
 from typing import Mapping
 from typing import Set
+from typing import Tuple
 
 import psutil  # type: ignore
 from opensearchpy import OpenSearch
@@ -65,12 +66,13 @@ def get_ancestry_by_collection_lid(
 
 
 def process_collection_bundle_ancestry(
-        client: OpenSearch) -> Iterable[ProductUpdateRecord]:
+        client: OpenSearch) -> Tuple[Iterable[ProductUpdateRecord], Mapping[PdsLidVid, Set[PdsLidVid]]]:
     """
     Because the number of bundles and collections is relatively small, we can process all bundle-ancestries at once to
     leverage the existing code.
     :param client: OpenSearch client
-    :return:
+    :return: the collection and bundle ProductUpdateRecords, and the LIDVIDs of the bundles referencing each pending
+        collection (keyed by collection LIDVID), for propagation to the collections' non-aggregate products
     """
 
     log.info(limit_log_length("Generating ProductUpdateRecords for collections' bundle-ancestries..."))
@@ -140,8 +142,13 @@ def process_collection_bundle_ancestry(
                 )
         bundle_update_record.mark_processed()
 
+    bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]] = {
+        collection_lidvid: set(record.direct_ancestor_lidvid_refs)
+        for collection_lidvid, record in collection_update_records_by_collection_lidvid.items()
+    }
+
     collection_and_bundle_update_records = chain(collection_update_records_by_collection_lidvid.values(), bundle_update_records_by_bundle_lidvid.values())
-    return collection_and_bundle_update_records
+    return collection_and_bundle_update_records, bundle_lidvids_by_collection_lidvid
 
 
 def bundle_update_records_from_docs(docs: Iterable[dict]) -> Iterable[ProductUpdateRecord]:
@@ -163,22 +170,30 @@ def bundle_update_records_from_docs(docs: Iterable[dict]) -> Iterable[ProductUpd
             )
 
 
-def process_collection_ancestries_for_nonaggregates(client) -> Iterator[ProductUpdateRecord]:
+def process_collection_ancestries_for_nonaggregates(
+        client: OpenSearch,
+        bundle_lidvids_by_collection_lidvid: Mapping[PdsLidVid, Set[PdsLidVid]],
+) -> Iterator[ProductUpdateRecord]:
     """
     Process each non-up-to-date collection, yielding updates for its descendant nonaggregate products, then an update for the collection itself to mark it as up-to-date.
+
+    Each nonaggregate product is linked to the collection and to every bundle which references that collection
+    (NASA-PDS/registry-sweepers#271).
+
+    :param bundle_lidvids_by_collection_lidvid: the collections to process, mapped onto the LIDVIDs of the bundles
+        which reference them, as produced by process_collection_bundle_ancestry()
     """
 
     # iterate over collections (and their member nonaggregate products) which require ancestry updates
-    pending_collections_docs = query_for_pending_collections(client)
-    pending_collections = iter(PdsLidVid.from_string(record["_source"]["lidvid"]) for record in pending_collections_docs)
     # TODO: add orphan processing step. not sure if it belongs here or as a separate step after ancestry has completed - edunn 20251112
 
-    for collection_lidvid in pending_collections:
+    for collection_lidvid, bundle_lidvids in bundle_lidvids_by_collection_lidvid.items():
         collection_nonaggregate_refs = query_for_collection_nonaggregate_refs(client, collection_lidvid)
+        nonaggregate_ancestor_refs = [collection_lidvid, *bundle_lidvids]
 
         for nonaggregate_lidvid in collection_nonaggregate_refs:
             nonagg_update_record = ProductUpdateRecord(product=nonaggregate_lidvid,
-                                                       direct_ancestor_refs=[collection_lidvid])
+                                                       direct_ancestor_refs=nonaggregate_ancestor_refs)
             yield nonagg_update_record
 
         # finally, collection can be updated to mark it as complete

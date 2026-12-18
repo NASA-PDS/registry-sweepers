@@ -33,6 +33,8 @@
       "alternate_ids": [],
       "lidvid": "urn:nasa:pds:idem:collection:p1::1.0",
       "ops:Registry_Sweepers.ops:ancestor_refs": [
+        "urn:nasa:pds:idem:bundle",
+        "urn:nasa:pds:idem:bundle::1.0",
         "urn:nasa:pds:idem:collection",
         "urn:nasa:pds:idem:collection::1.0"
       ],
