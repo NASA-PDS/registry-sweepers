@@ -37,6 +37,18 @@ def test_run_with_no_flags_runs_default_sweepers(monkeypatch):
     assert sweeper_calls == ["provenance", "ancestry", "reindexer"]
 
 
+def test_run_add_legacy_sync(monkeypatch):
+    sweeper_calls = _run_driver_with_args(monkeypatch, ["--add", "legacy-sync"])
+
+    assert sweeper_calls == ["provenance", "ancestry", "reindexer", "legacy-sync"]
+
+
+def test_run_add_does_not_duplicate_default_sweeper(monkeypatch):
+    sweeper_calls = _run_driver_with_args(monkeypatch, ["--add", "legacy-sync", "ancestry"])
+
+    assert sweeper_calls == ["provenance", "ancestry", "reindexer", "legacy-sync"]
+
+
 def test_run_only_single_sweeper(monkeypatch):
     sweeper_calls = _run_driver_with_args(monkeypatch, ["--only", "ancestry"])
 
