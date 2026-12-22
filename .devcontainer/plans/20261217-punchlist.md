@@ -313,7 +313,9 @@ Record each rejected alternative with the premise it was rejected on. When a pre
 | 2026-12-18 (Stage 5) | Run the repair before the collection pass | #308 catches G1 cheaply every run; the bump cost is a one-off | Both false (2026-12-18 03:55; 2026-12-22) → reopened as Revision R |
 
 ### Resume point (paused 2026-12-22)
-Status: Revision R is planned only. No R-stage code or docs exist yet, no reply has been posted to the #328 review.
+Status: Revision R is planned only. No R-stage code or docs exist yet, and no reply has been posted to the #328 review.
+
+PR split (2026-12-22): #328 was reduced to #294, #271, #301, #305, #298 and #308. Its branch was reset to `e69c352`, with the import fix re-applied as `e911e9c`. The #270 work (the tests commit and this plan's Revision R) continues in draft #337 on `punch-list-issue-270`, stacked on `sweepers-punch-list`; retarget #337 to develop once #328 merges. Local backups of the pre-split tips: `backup/sweepers-punch-list-2ffac96` and `backup/punch-list-issue-270-75a8bba`.
 
 Outstanding questions, to answer before or at the start of R0:
 1. **U17:** read the write order (refs documents vs the collection document) in the Harvest source, or poll during a test harvest. Claude offered to read the source.
