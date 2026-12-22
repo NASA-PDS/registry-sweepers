@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 try:
     import boto3
@@ -62,29 +63,50 @@ def _parse_json_output(cmd: str, output_name: str, stdout: str, stderr: str) -> 
         )
 
 
+def _get_output(cmd: str, names: list[str]) -> dict:
+    """Return the first of the named outputs that exists.
+
+    The terragrunt stack exposes the sweeper outputs prefixed with `sweepers_`, whereas the plain terraform module in
+    this directory exposes them unprefixed, so both names are tried (preferred name first).
+    """
+    # plain terraform must run from the directory holding the configuration; terragrunt runs from the caller's cwd
+    cwd = TERRAFORM_DIR if cmd != "terragrunt" else None
+    last_error: Optional[subprocess.CalledProcessError] = None
+    for name in names:
+        try:
+            result = subprocess.run([cmd, "output", "-json", name], cwd=cwd, capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as e:
+            last_error = e
+            continue
+        return _parse_json_output(cmd, name, result.stdout, result.stderr)
+    assert last_error is not None
+    raise last_error
+
+
 def get_terraform_output(cmd: str = "terraform") -> tuple[dict, dict]:
     """Returns (task_arns, log_group_names) from terraform/terragrunt outputs."""
-    task_arns_result = subprocess.run(
-        [cmd, "output", "-json", "sweepers_task_definition_arns"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    log_groups_result = subprocess.run(
-        [cmd, "output", "-json", "sweepers_log_group_names"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    task_arns = _parse_json_output(
-        cmd, "sweepers_task_definition_arns",
-        task_arns_result.stdout, task_arns_result.stderr,
-    )
-    log_group_names = _parse_json_output(
-        cmd, "sweepers_log_group_names",
-        log_groups_result.stdout, log_groups_result.stderr,
-    )
+    prefixes = ["sweepers_", ""] if cmd == "terragrunt" else ["", "sweepers_"]
+    task_arns = _get_output(cmd, [f"{p}task_definition_arns" for p in prefixes])
+    log_group_names = _get_output(cmd, [f"{p}log_group_names" for p in prefixes])
     return task_arns, log_group_names
+
+
+def get_command_override(node_name: str, env: dict) -> Optional[list]:
+    """Returns the optional CMD override for the node's sweeper container, from SWEEPER_COMMAND_OVERRIDES.
+
+    SWEEPER_COMMAND_OVERRIDES is a JSON map of node name (case-insensitive) to a list of CMD arguments,
+    e.g. {"en": ["--add", "legacy-sync"]}. Returns None when the node has no override.
+    """
+    raw = env.get("SWEEPER_COMMAND_OVERRIDES", "").strip()
+    if not raw:
+        return None
+    overrides = {k.lower(): v for k, v in json.loads(raw).items()}
+    command = overrides.get(node_name.lower())
+    if command is None:
+        return None
+    if not isinstance(command, list) or not all(isinstance(a, str) for a in command):
+        raise ValueError(f"SWEEPER_COMMAND_OVERRIDES[{node_name}] must be a list of strings, got: {command!r}")
+    return command
 
 
 def generate_dag(node_name: str, task_arn: str, log_group: str, env: dict) -> str:
@@ -93,6 +115,12 @@ def generate_dag(node_name: str, task_arn: str, log_group: str, env: dict) -> st
     cluster = env["ECS_CLUSTER_NAME"]
     subnets = json.loads(env["ECS_SUBNETS"])
     security_groups = json.loads(env["ECS_SECURITY_GROUPS"])
+    command = get_command_override(node_name, env)
+    if command is None:
+        overrides = "{}"
+    else:
+        container_name = f"pds-registry-sweepers-{node_lower}-container"
+        overrides = repr({"containerOverrides": [{"name": container_name, "command": command}]})
 
     return f'''"""PDS {node_upper} Registry Sweeper DAG.
 
@@ -154,7 +182,7 @@ registry_sweeper = EcsRunTaskOperator(
             "assignPublicIp": "DISABLED",
         }},
     }},
-    overrides={{}},
+    overrides={overrides},
     awslogs_group="{log_group}",
     awslogs_stream_prefix="ecs/pds-registry-sweepers-{node_lower}-container",
 )
