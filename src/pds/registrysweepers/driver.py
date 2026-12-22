@@ -79,8 +79,10 @@ SWEEPER_REGISTRY = {
     "ancestry": ancestry.run,
     "reindexer": reindexer.run,
     "legacy-sync": legacy_registry_sync.run,
+    "repairkit": repairkit.run,
 }
 
+# repairkit is on-demand only: it is selectable with `--only repairkit` but is not part of the default set
 DEFAULT_SWEEPERS = ["provenance", "ancestry", "reindexer"]
 
 

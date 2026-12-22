@@ -24,6 +24,7 @@ def _run_driver_with_args(monkeypatch, args):
     monkeypatch.setitem(driver.SWEEPER_REGISTRY, "ancestry", _make_sweeper("ancestry"))
     monkeypatch.setitem(driver.SWEEPER_REGISTRY, "reindexer", _make_sweeper("reindexer"))
     monkeypatch.setitem(driver.SWEEPER_REGISTRY, "legacy-sync", _make_sweeper("legacy-sync"))
+    monkeypatch.setitem(driver.SWEEPER_REGISTRY, "repairkit", _make_sweeper("repairkit"))
 
     monkeypatch.setattr(sys, "argv", ["registry-sweepers", *args])
     driver.run()
@@ -47,6 +48,17 @@ def test_run_only_multiple_sweepers(monkeypatch):
     sweeper_calls = _run_driver_with_args(monkeypatch, ["--only", "ancestry", "provenance"])
 
     assert sweeper_calls == ["ancestry", "provenance"]
+
+
+def test_run_only_repairkit(monkeypatch):
+    sweeper_calls = _run_driver_with_args(monkeypatch, ["--only", "repairkit"])
+
+    assert sweeper_calls == ["repairkit"]
+
+
+def test_repairkit_is_selectable_but_not_a_default_sweeper():
+    assert "repairkit" in driver.SWEEPER_REGISTRY
+    assert "repairkit" not in driver.DEFAULT_SWEEPERS
 
 
 def test_run_only_legacy_sync(monkeypatch):
