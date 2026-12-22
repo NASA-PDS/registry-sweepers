@@ -1,8 +1,18 @@
 # Changelog
 
-## [release/1.7.8](https://github.com/NASA-PDS/registry-sweepers/tree/release/1.7.8) (2026-12-02)
+## [«unknown»](https://github.com/NASA-PDS/registry-sweepers/tree/«unknown») (2026-12-22)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8-rc.2...release/1.7.8)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8...«unknown»)
+
+**Other closed issues:**
+
+- Minor audit script fixes [\#326](https://github.com/NASA-PDS/registry-sweepers/issues/326)
+- PR313 Issue 1 - erroneous double-application of -deferred-updates index suffix [\#321](https://github.com/NASA-PDS/registry-sweepers/issues/321)
+- Overhaul testing framework - add real test opensearch database [\#316](https://github.com/NASA-PDS/registry-sweepers/issues/316)
+
+## [v1.7.8](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.8) (2026-12-02)
+
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8-rc.2...v1.7.8)
 
 ## [v1.7.8-rc.2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.8-rc.2) (2026-12-02)
 
@@ -26,15 +36,15 @@
 
 ## [v1.7.5](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5) (2026-11-19)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8rc2...v1.7.5)
-
-## [v1.7.8rc2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.8rc2) (2026-11-19)
-
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8rc1...v1.7.8rc2)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8rc1...v1.7.5)
 
 ## [v1.7.8rc1](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.8rc1) (2026-11-19)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.6rc1...v1.7.8rc1)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.8rc2...v1.7.8rc1)
+
+## [v1.7.8rc2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.8rc2) (2026-11-19)
+
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.6rc1...v1.7.8rc2)
 
 ## [v1.7.6rc1](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.6rc1) (2026-11-19)
 
@@ -42,23 +52,23 @@
 
 ## [v1.7.5-rc.2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5-rc.2) (2026-11-18)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5rc2...v1.7.5-rc.2)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5-rc.1...v1.7.5-rc.2)
 
 **Defects:**
 
 - ancestry sweeper does not link a bundle to a re-harvested collection when the bundle is already stamped, leaving collection ancestor\_refs empty and /members at 0 [\#284](https://github.com/NASA-PDS/registry-sweepers/issues/284) [[s.medium](https://github.com/NASA-PDS/registry-sweepers/labels/s.medium)]
 
-## [v1.7.5rc2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5rc2) (2026-11-12)
+## [v1.7.5-rc.1](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5-rc.1) (2026-11-12)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5rc1...v1.7.5rc2)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5rc1...v1.7.5-rc.1)
 
 ## [v1.7.5rc1](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5rc1) (2026-11-12)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5-rc.1...v1.7.5rc1)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.5rc2...v1.7.5rc1)
 
-## [v1.7.5-rc.1](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5-rc.1) (2026-11-12)
+## [v1.7.5rc2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.5rc2) (2026-11-12)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.4...v1.7.5-rc.1)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.4...v1.7.5rc2)
 
 ## [v1.7.4](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.4) (2026-11-03)
 
@@ -94,15 +104,7 @@
 
 ## [v1.7.3rc2](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.3rc2) (2026-09-02)
 
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/1.7.1-deploy...v1.7.3rc2)
-
-## [1.7.1-deploy](https://github.com/NASA-PDS/registry-sweepers/tree/1.7.1-deploy) (2026-08-28)
-
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.0-deploy...1.7.1-deploy)
-
-## [v1.7.0-deploy](https://github.com/NASA-PDS/registry-sweepers/tree/v1.7.0-deploy) (2026-08-17)
-
-[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.0...v1.7.0-deploy)
+[Full Changelog](https://github.com/NASA-PDS/registry-sweepers/compare/v1.7.0...v1.7.3rc2)
 
 **Requirements:**
 
