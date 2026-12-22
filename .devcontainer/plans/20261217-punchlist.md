@@ -125,7 +125,7 @@ See Action items.
 ## Revision R (2026-12-22): #270 and late refs, after review of #328
 
 ### Why
-@jordanpadams requested changes on #328 (#270 only): #270 is closed by the slow-cadence `ancestry-reconcile` sweeper rather than by the ancestry run. His proposed fix was to run the #298 repair before the collection pass. Assessed 2026-12-22: it fixes #270 in one run, but it leaks deferred updates unless the deferred merge moves too, and it puts every new product through the reverse lookup and a second write. That would roughly double the version-bump run, which can take about a week on a 100M-product node. A prototype is in `stash@{0}`, made on branch `i270-orphan-repair-first`; it is not to be merged.
+@jordanpadams requested changes on #328 (#270 only): #270 is closed by the slow-cadence `ancestry-reconcile` sweeper rather than by the ancestry run. His proposed fix was to run the #298 repair before the collection pass. Assessed 2026-12-22: it fixes #270 in one run, but it leaks deferred updates unless the deferred merge moves too, and it puts every new product through the reverse lookup and a second write. That would roughly double the version-bump run, which can take about a week on a 100M-product node. A prototype was built on branch `i270-orphan-repair-first` to check this; it was discarded on 2026-12-22, along with that branch.
 
 How the gap got through: the reorder was raised during Stage 5 and dismissed in one sentence, on two premises. One was that #308 would catch the case cheaply on every run; the other was that the version-bump cost is a one-off. The #308 premise was disproved about 30 minutes later, when #308 became a separate sweeper, and the dismissal was not reopened. Stage 7b then read #270's AC "one ancestry sweeper run" as "one ancestry run plus one reconcile run", and its tests assert the bug as a precondition. See the decision log below.
 
@@ -313,7 +313,7 @@ Record each rejected alternative with the premise it was rejected on. When a pre
 | 2026-12-18 (Stage 5) | Run the repair before the collection pass | #308 catches G1 cheaply every run; the bump cost is a one-off | Both false (2026-12-18 03:55; 2026-12-22) → reopened as Revision R |
 
 ### Resume point (paused 2026-12-22)
-Status: Revision R is planned only. No R-stage code or docs exist yet, no reply has been posted to the #328 review, and the reorder prototype is in `git stash` (made on `i270-orphan-repair-first`).
+Status: Revision R is planned only. No R-stage code or docs exist yet, no reply has been posted to the #328 review.
 
 Outstanding questions, to answer before or at the start of R0:
 1. **U17:** read the write order (refs documents vs the collection document) in the Harvest source, or poll during a test harvest. Claude offered to read the source.
