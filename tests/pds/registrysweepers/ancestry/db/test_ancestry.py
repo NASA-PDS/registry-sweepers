@@ -219,7 +219,7 @@ def test_idempotency(registry_db, snapshot):
     assert reg_docs == after_first_run, "second run changed registry state"
 
     prod_refs = _refs(_source_by_id(reg_docs, product_id))
-    assert prod_refs == {collection_lid, collection_lidvid}
+    assert prod_refs == {collection_lid, collection_lidvid, "urn:nasa:pds:idem:bundle", bundle_lidvid}
 
     coll_refs = _refs(_source_by_id(reg_docs, collection_lidvid))
     assert coll_refs == {"urn:nasa:pds:idem:bundle", bundle_lidvid}
@@ -307,20 +307,30 @@ def _lid(lidvid: str) -> str:
 
 def test_version_filtering(registry_db, snapshot):
     """
-    Only collections not already at the current ancestry version are processed; the
-    filter is applied by the OpenSearch query.
+    Collections not at the current ancestry version are processed. A collection is skipped
+    entirely only if it is at the current version AND already holds every bundle reference
+    the current bundles require (a stamped collection missing one is reprocessed, #301).
+    Its members are left alone too, provided they are themselves consistent: an unstamped
+    member of a consistent collection would be repaired by the orphan pass (#298).
     """
     unversioned = "urn:nasa:pds:vf:unversioned::1.0"
     old_version = "urn:nasa:pds:vf:old::1.0"
     current = "urn:nasa:pds:vf:current::1.0"
     bundle = "urn:nasa:pds:vf:bundle::1.0"
 
+    # Consistent: stamped with the current version and already linked to the bundle which references it.
+    current_collection = build_collection(current, ancestry_version=SWEEPERS_ANCESTRY_VERSION)
+    current_collection["_source"][ANCESTRY_REFS_METADATA_KEY] = [_lid(bundle), bundle]
+    current_member = build_product(f"{_lid(current)}:p1::1.0")
+    current_member["_source"][ANCESTRY_REFS_METADATA_KEY] = [_lid(bundle), bundle, _lid(current), current]
+    current_member["_source"][SWEEPERS_ANCESTRY_VERSION_METADATA_KEY] = SWEEPERS_ANCESTRY_VERSION
+
     registry_db.load(
         [_bundle(bundle, _lid(unversioned), _lid(old_version), _lid(current)),
          build_collection(unversioned),
          build_collection(old_version, ancestry_version=SWEEPERS_ANCESTRY_VERSION - 1),
-         build_collection(current, ancestry_version=SWEEPERS_ANCESTRY_VERSION),
-         build_product(f"{_lid(current)}:p1::1.0")],
+         current_collection,
+         current_member],
         index="registry",
     )
     registry_db.load([CollectionRefsBuilder(current).with_product(f"{_lid(current)}:p1::1.0").to_seed()])
@@ -334,10 +344,10 @@ def test_version_filtering(registry_db, snapshot):
         assert src[SWEEPERS_ANCESTRY_VERSION_METADATA_KEY] == SWEEPERS_ANCESTRY_VERSION
         assert _refs(src) == {bundle, _lid(bundle)}, f"{coll_id} should have been processed"
 
-    # Already-current collection is skipped entirely: no bundle ancestry, and its
-    # members are not processed either.
-    assert ANCESTRY_REFS_METADATA_KEY not in _source_by_id(reg_docs, current)
-    assert ANCESTRY_REFS_METADATA_KEY not in _source_by_id(reg_docs, f"{_lid(current)}:p1::1.0")
+    # Consistent collection and its consistent member are skipped entirely: both left
+    # exactly as seeded.
+    assert _source_by_id(reg_docs, current) == current_collection["_source"]
+    assert _source_by_id(reg_docs, f"{_lid(current)}:p1::1.0") == current_member["_source"]
 
     assert reg_docs == snapshot
 
@@ -357,8 +367,11 @@ def test_deduplication_script(registry_db, snapshot):
     ancestry_main.run(client=registry_db.client)
     registry_db.refresh()
 
+    bundle_lid = "urn:nasa:pds:dedup_bundle"  # lists the collection by LID (#271: propagated to products)
+    bundle_refs = [bundle_lid, f"{bundle_lid}::1.0"]
+
     refs_after_run_1 = _source_by_id(registry_db.dump("registry"), product)[ANCESTRY_REFS_METADATA_KEY]
-    assert sorted(refs_after_run_1) == sorted([collection_lid, f"{collection_lid}::1.0"])
+    assert sorted(refs_after_run_1) == sorted([collection_lid, f"{collection_lid}::1.0", *bundle_refs])
 
     # A new collection version also lists the product. Its LID ref is already present.
     registry_db.load([build_collection(f"{collection_lid}::2.0")], index="registry")
@@ -368,7 +381,9 @@ def test_deduplication_script(registry_db, snapshot):
     reg_docs = registry_db.dump("registry")
 
     refs_after_run_2 = _source_by_id(reg_docs, product)[ANCESTRY_REFS_METADATA_KEY]
-    assert sorted(refs_after_run_2) == sorted([collection_lid, f"{collection_lid}::1.0", f"{collection_lid}::2.0"])
+    assert sorted(refs_after_run_2) == sorted(
+        [collection_lid, f"{collection_lid}::1.0", f"{collection_lid}::2.0", *bundle_refs]
+    )
 
     assert reg_docs == snapshot
 
@@ -472,7 +487,7 @@ def test_malformed_documents(registry_db, snapshot):
     bundle = "urn:nasa:pds:malformed:bundle::1.0"
     assert _refs(_source_by_id(reg_docs, collection)) == {bundle, _lid(bundle)}
     assert _refs(_source_by_id(reg_docs, "urn:nasa:pds:malformed:collection:product::1.0")) == {
-        _lid(collection), collection,
+        _lid(collection), collection, bundle, _lid(bundle),
     }
 
     bad_ref_bundle = _source_by_id(reg_docs, "urn:nasa:pds:malformed:bad_ref_bundle::1.0")
@@ -491,6 +506,7 @@ def test_refs_split_across_batches(registry_db, snapshot):
     A collection whose member refs span several registry-refs batch documents: every
     member from every batch gets the collection's ancestry, and none is deferred.
     """
+    bundle_lidvid = "urn:nasa:pds:batched:bundle::1.0"
     collection_lid = "urn:nasa:pds:batched:collection"
     collection_lidvid = f"{collection_lid}::1.0"
     batch_count, per_batch = 3, 10
@@ -501,7 +517,7 @@ def test_refs_split_across_batches(registry_db, snapshot):
     all_products = [p for batch in products_by_batch.values() for p in batch]
 
     registry_db.load(
-        [build_bundle("urn:nasa:pds:batched:bundle::1.0", collection_lid),
+        [build_bundle(bundle_lidvid, collection_lid),
          build_collection(collection_lidvid),
          *(build_product(p) for p in all_products)],
         index="registry",
@@ -515,8 +531,9 @@ def test_refs_split_across_batches(registry_db, snapshot):
     registry_db.refresh()
     reg_docs = registry_db.dump("registry")
 
-    missing = [p for p in all_products if _refs(_source_by_id(reg_docs, p)) != {collection_lid, collection_lidvid}]
-    assert missing == [], f"{len(missing)} of {len(all_products)} members lack the collection's ancestry"
+    expected_refs = {collection_lid, collection_lidvid, _lid(bundle_lidvid), bundle_lidvid}
+    missing = [p for p in all_products if _refs(_source_by_id(reg_docs, p)) != expected_refs]
+    assert missing == [], f"{len(missing)} of {len(all_products)} members lack the collection's and bundle's ancestry"
     assert registry_db.dump("deferred-updates") == []
 
     assert reg_docs == snapshot
@@ -642,11 +659,13 @@ def test_pending_queries_compare_versions_numerically(registry_db, monkeypatch, 
     orphans = {d["_id"] for d in get_orphaned_documents(registry_db.client, registry_db.index_names["registry"])}
     assert orphans == {lidvid[v] for v in expected_pending}
 
-    pending_refs = {
+    # Refs documents are never filtered on ancestry version: every batch is returned whatever stamp it carries,
+    # including one equal to the current version (e.g. a legacy stamp left by an older sweeper).
+    refs = {
         str(p) for p in query_for_collection_nonaggregate_refs(registry_db.client, PdsLidVid.from_string(refs_collection))
     }
-    assert pending_refs == {
-        f"urn:nasa:pds:vcmp:refs_coll:p_{v if v is not None else 'none'}::1.0" for v in expected_pending
+    assert refs == {
+        f"urn:nasa:pds:vcmp:refs_coll:p_{v if v is not None else 'none'}::1.0" for v in stored_versions
     }
 
 
