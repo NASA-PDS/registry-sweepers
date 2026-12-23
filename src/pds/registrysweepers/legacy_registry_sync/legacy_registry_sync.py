@@ -128,6 +128,8 @@ def iterate_existing_ids(
         response = client.search(
             index=OS_INDEX, body=body, size=page_size, request_timeout=EXISTING_IDS_REQUEST_TIMEOUT_SECONDS
         )
+        if response.get("timed_out") or response.get("_shards", {}).get("failed", 0):
+            raise RuntimeError(f"Incomplete search response from {OS_INDEX}; refusing to continue preview or prune")
         hits = response["hits"]["hits"]
         for hit in hits:
             yield hit["_id"]
