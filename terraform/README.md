@@ -73,3 +73,4 @@ or from the terragrunt deployment directory (registry/applications):
 
 
 Push the generated DAG Python files to the Airflow S3 bucket. They are uploaded automatically when `DAGS_S3_BUCKET` is set in `generate_dags.env`; `DAGS_S3_ROOT_PREFIX` is optional.
+If an upload fails, the script continues generating and uploading the remaining DAGs, then exits with status 1.
