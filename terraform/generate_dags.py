@@ -14,6 +14,7 @@ from pathlib import Path
 
 try:
     import boto3
+    from boto3.exceptions import S3UploadFailedError
     from botocore.exceptions import BotoCoreError, ClientError
 except ImportError:
     boto3 = None
@@ -170,7 +171,8 @@ print_start_time >> registry_sweeper >> print_end_time
 '''
 
 
-def push_to_s3(bucket: str, file_path: Path, root_prefix: str = "") -> None:
+def push_to_s3(bucket: str, file_path: Path, root_prefix: str = "") -> bool:
+    """Upload a DAG and report whether the transfer succeeded."""
     if boto3 is None:
         print("Error: boto3 is required for S3 upload. Install it with: pip install boto3", file=sys.stderr)
         sys.exit(1)
@@ -181,10 +183,11 @@ def push_to_s3(bucket: str, file_path: Path, root_prefix: str = "") -> None:
     try:
         s3 = boto3.client("s3")
         s3.upload_file(str(file_path), bucket, key)
-        print(f"Uploaded to s3://{bucket}/{key}")
-    except (BotoCoreError, ClientError) as e:
+    except (BotoCoreError, ClientError, S3UploadFailedError) as e:
         print(f"Error uploading {file_path.name} to S3: {e}", file=sys.stderr)
-        raise
+        return False
+    print(f"Uploaded to s3://{bucket}/{key}")
+    return True
 
 
 def main():
@@ -227,18 +230,18 @@ def main():
     s3_bucket = env.get("DAGS_S3_BUCKET", "").strip()
     root_prefix = env.get("DAGS_S3_ROOT_PREFIX", "").strip().strip("/")
 
+    upload_failed = False
     for node_name, task_arn in task_arns.items():
         log_group = log_group_names[node_name]
         content = generate_dag(node_name, task_arn, log_group, env)
         out_path = output_dir / f"PDS_{node_name.upper()}-sweeper.py"
         out_path.write_text(content)
         print(f"Generated {out_path}")
-        if s3_bucket:
-            try:
-                push_to_s3(s3_bucket, out_path, root_prefix=root_prefix)
-            except (BotoCoreError, ClientError):
-                print(f"Error uploading {out_path}, keep uploading remaining DAGs, as needed", file=sys.stderr)
+        if s3_bucket and not push_to_s3(s3_bucket, out_path, root_prefix=root_prefix):
+            upload_failed = True
 
+    if upload_failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
