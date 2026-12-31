@@ -18,6 +18,10 @@ locals {
     venue     = var.venue
     tenant    = "en"
   }
+
+  # Appended to suffixable resource names below. Empty when var.name_suffix is
+  # unset (the default), so each name keeps exactly its original, unsuffixed form.
+  name_suffix = var.name_suffix != "" ? "-${var.name_suffix}" : ""
 }
 
 # ------------------------------------------------------------------------------
@@ -48,7 +52,7 @@ resource "aws_ecr_repository" "registry_sweepers" {
 resource "aws_cloudwatch_log_group" "registry_sweepers" {
   for_each = var.nodes
 
-  name              = "/pds/ecs/pds-registry-sweepers-${each.key}-task"
+  name              = "/pds/ecs/pds-registry-sweepers-${each.key}-task${local.name_suffix}"
   retention_in_days = 90
 
   tags = local.tags
@@ -56,18 +60,20 @@ resource "aws_cloudwatch_log_group" "registry_sweepers" {
 
 # ------------------------------------------------------------------------------
 # ECS Task Definitions (one per node)
-# See iam.tf for the task_role and execution_role referenced below.
+# task_role_arn / execution_role_arn are externally-provisioned roles passed in
+# as variables; see iam.tf for the MWAA pass-role policy, the only IAM resource
+# this module still creates.
 # ------------------------------------------------------------------------------
 resource "aws_ecs_task_definition" "registry_sweepers" {
   for_each = var.nodes
 
-  family                   = "pds-registry-sweepers-${each.key}"
+  family                   = "pds-registry-sweepers-${each.key}${local.name_suffix}"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = each.value.cpu
   memory                   = each.value.memory
-  task_role_arn            = aws_iam_role.task_role.arn
-  execution_role_arn       = aws_iam_role.execution_role.arn
+  task_role_arn            = var.task_role_arn
+  execution_role_arn       = var.execution_role_arn
 
   runtime_platform {
     cpu_architecture        = "X86_64"

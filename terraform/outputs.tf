@@ -10,5 +10,5 @@ output "log_group_names" {
 
 output "sweeper_task_role" {
   description = "Sweeper task role needed to update the OpenSearch data access policy"
-  value       = aws_iam_role.task_role.arn
+  value       = var.task_role_arn
 }

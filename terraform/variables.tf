@@ -38,6 +38,16 @@ variable "mwaa_execution_role_name" {
   default     = ""
 }
 
+variable "task_role_arn" {
+  type        = string
+  description = "ARN of the pre-existing ECS task role to run the sweepers under. Provisioned externally, outside this module; see ../../registry/terraform/applications/data.tf for the equivalent pattern."
+}
+
+variable "execution_role_arn" {
+  type        = string
+  description = "ARN of the pre-existing ECS task execution role to run the sweepers under. Provisioned externally, outside this module."
+}
+
 variable "nodes" {
   type = map(object({
     cpu             = number
@@ -45,4 +55,10 @@ variable "nodes" {
     additional_args = optional(string)
   }))
   description = "Map of node IDs to their ECS resource allocations. Optional 'ecs_task_cmd' overrides the container command."
+}
+
+variable "name_suffix" {
+  type        = string
+  description = "Optional suffix appended to this module's resource names (e.g. the MWAA pass-role policy, log groups, task family) so an independent deployment can run alongside the nominal one without name collisions. Empty by default, meaning no suffix: each name keeps exactly its original form."
+  default     = ""
 }
